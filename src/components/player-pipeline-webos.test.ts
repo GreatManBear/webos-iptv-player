@@ -883,6 +883,20 @@ describe('PlayerPipeline webOS Luna routing', () => {
     expect(logs.join('\n')).not.toContain('http://host/');
   });
 
+  it("passes on the subtitles listed in a directly played title's master", async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(MASTER)));
+    const pipeline = await pipelineFor(videoElement());
+
+    pipeline.load('http://host/movie/m1.m3u8', null, { direct: true });
+
+    await vi.waitFor(() => expect(pipeline.opts.onManifest).toHaveBeenCalledOnce());
+    expect(pipeline.opts.onManifest).toHaveBeenCalledWith(expect.objectContaining({
+      audio: [],
+      subtitles: [],
+      titleSubtitles: [expect.objectContaining({ name: 'l1', playlist: true })],
+    }));
+  });
+
   it('reads only subtitle, caption and audio renditions from the master while Luna plays', async () => {
     let respond: (response: Response) => void = () => {};
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(resolve => { respond = resolve; })));

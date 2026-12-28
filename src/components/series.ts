@@ -1,8 +1,10 @@
+import { CONFIG } from '../config';
 import { syncTabBarOverArt } from './tab-bar';
 import type { Action, PlaylistEntry, SeriesCategory, SeriesItem, SeriesInfo, Episode, ResumeEntry, ResumeKind, SearchMeta, VodPlayback, VodQueueItem, WatchlistEntry } from '../types';
 import { cleanUrl, html, raw, Safe } from '../utils/dom';
 import { morph } from '../utils/morph';
 import { runtimeMinutes } from '../utils/time';
+import { OnAirAccount } from '../services/onair-account';
 import { StorageService } from '../services/storage-service';
 import { loadSeriesCategories, loadSeriesInfo } from '../services/xtream-catalog';
 import { seriesCategory } from '../services/category-source';
@@ -34,7 +36,7 @@ const EPISODE_LABEL = /^(.*?) — S(\d+)E(\d+)(?: — |$)/;
 // machinery lives in CatalogView.
 export class Series extends CatalogView<SeriesCategory, SeriesItem> {
   protected readonly createSource = seriesCategory;
-  protected get kicker(): string { return t('common.series'); }
+  protected get kicker(): string { return CONFIG.ON_AIR_ONLY ? t('nav.tvShows') : t('common.series'); }
   protected readonly resumeKind: ResumeKind = 'episode';
   protected readonly continueCaptionLine = true;
   protected readonly parentalKind = 'series' as const;
@@ -326,6 +328,7 @@ export class Series extends CatalogView<SeriesCategory, SeriesItem> {
       categoryIds: series.categoryIds,
       addedAt: Date.now(),
     });
+    OnAirAccount.savedChanged(account, 'series', series.seriesId);
     showToast(t(result === 'full' ? 'catalog.watchlistFull'
       : result === 'added' ? 'catalog.watchlistAdded' : 'catalog.watchlistRemoved'));
     this.renderDetail();

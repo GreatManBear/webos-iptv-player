@@ -19,6 +19,10 @@ export const CONFIG = {
 
   // Bundled webOS JS service (see bundled-service/src/lan) for phone setup and uploads.
   SERVICE_ID: __SERVICE_ID__,
+  // On Air Hub is the only login offered; other sources show only while saved.
+  ON_AIR_ONLY: __ON_AIR_ONLY__,
+  // What was watched or saved on other devices is looked up again this often.
+  ON_AIR_SYNC_MS: 5 * 60 * 1000,
   SERVICE_HOST: '127.0.0.1',
 
   DEFAULT_PLAYLIST_REFRESH_INTERVAL_MS: 6 * 60 * 60 * 1000,

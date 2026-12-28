@@ -1,4 +1,5 @@
 import { CONFIG } from '../config';
+import { OnAirAccount } from '../services/onair-account';
 import { StorageService } from '../services/storage-service';
 import type { ResumeEntry, VodPlayback, VodQueueItem } from '../types';
 import { extFromUrl } from '../utils/url';
@@ -13,7 +14,10 @@ export function finishVod(v: VodPlayback): void {
   }
   StorageService.setCatalogMark(v.accountId, v.kind, v.itemId, { watched: true });
   StorageService.clearResume(v.accountId, v.kind, v.itemId);
-  if (v.kind === 'vod') StorageService.removeWatchlist(v.accountId, 'vod', v.itemId);
+  if (v.kind === 'vod') {
+    StorageService.removeWatchlist(v.accountId, 'vod', v.itemId);
+    OnAirAccount.savedChanged(v.accountId, 'vod', v.itemId);
+  }
 }
 
 // A finished episode moves its series' place on: its point and the series'
@@ -41,6 +45,7 @@ export function advanceSeriesResume(finished: VodPlayback): void {
   StorageService.clearResume(finished.accountId, 'episode', finished.itemId);
   if ((finished.episodeQueue?.length ?? 0) === 0) {
     StorageService.removeWatchlist(finished.accountId, owner.kind, owner.itemId);
+    OnAirAccount.savedChanged(finished.accountId, owner.kind, owner.itemId);
   }
   if (!next || next.watchlistOwner?.itemId !== owner.itemId) return;
   StorageService.setResume({

@@ -12,7 +12,58 @@
   </p>
 </div>
 
-## Screenshots
+## About this fork
+
+This is a modified version of [lennylxx/webos-iptv-player](https://github.com/lennylxx/webos-iptv-player), made for one service. It is not affiliated with that project or with On Air Hub, and it comes with no content: you need your own account.
+
+`main` follows the original; the changes are on the `onair` branch.
+
+| Watch in a corner while browsing | The guide, with the channel in its window |
+| --- | --- |
+| ![Picture in picture](docs/onair/picture-in-picture.png) | ![Guide](docs/onair/guide.png) |
+
+| Movies | Recent, with what is on each channel now |
+| --- | --- |
+| ![Movies](docs/onair/movies.png) | ![Recent](docs/onair/recent.png) |
+
+| Sports Live | Sports VOD |
+| --- | --- |
+| ![Sports Live](docs/onair/sports-live.png) | ![Sports VOD](docs/onair/sports-vod.png) |
+
+| Profiles | Player bar |
+| --- | --- |
+| ![Profiles](docs/onair/profiles.png) | ![Player bar](docs/onair/player-bar.png) |
+
+Every name and picture above is invented; `scripts/generate-onair-screenshots.mjs` makes them.
+
+### What is different
+
+| | Original | This fork |
+| --- | --- | --- |
+| Sign-in | M3U playlists and Xtream accounts | On Air Hub username and password |
+| People | Accounts | The account's profiles, with their own history and favorites |
+| Sections | Live, Guide, Movies, Series | Movies, TV Shows, Sports Live, Sports VOD, Live TV, Guide, Recent |
+| Browsing while watching | Live preview beside the channel list | A corner picture on every page, which moves into the Guide's window |
+| Up and Down while watching | Change the channel | Show the player bar; the channel keys change the channel |
+| Movies and episodes in HLS | The TV's own player | hls.js, for streams whose separate audio the TV's player cannot follow; they start in the best version |
+| Channels with several copies | - | The sharpest copy the service marks |
+| Posters | Full size | Small copies made on the TV, so long pages stay quick |
+| Look | Midnight theme | OLED Blue Cards: true black, no large background pictures |
+| AI features | Optional | Hidden |
+
+### Build it
+
+```bash
+npm install
+npm run build                  # this fork
+ON_AIR_ONLY=0 npm run build    # the original player
+```
+
+There is no ready-made package here. To put it on a TV, see [Build & Install to TV](#build--install-to-tv). It keeps the original's app id, so it replaces the original on the same TV.
+
+`e2e/onair.spec.ts` tests this fork's build; the other browser tests need `ON_AIR_ONLY=0`. The rest of this page describes the original; its downloads and Homebrew Channel listing do not include these changes.
+
+## Screenshots of the original
 
 | Channel list | Live preview |
 | --- | --- |

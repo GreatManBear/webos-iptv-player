@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { CONFIG } from '../config';
 import type { Channel, VodPlayback } from '../types';
 import type { PlayerPipelineOptions } from './player-pipeline';
 import type { QualityOverride, QualityTier, VideoQuality } from '../utils/video-quality';
@@ -217,6 +218,17 @@ describe('Player Video quality', () => {
     player.setQualityOverride(null);
     expect(store.picks[channelKey(channels[0])]).toBeUndefined();
     expect(pipeline.load).toHaveBeenCalledTimes(3);
+  });
+
+  it("starts On Air Hub's titles at their resume point", () => {
+    const flags = CONFIG as { ON_AIR_ONLY: boolean };
+    const upstream = flags.ON_AIR_ONLY;
+    onTestFinished(() => { flags.ON_AIR_ONLY = upstream; });
+    flags.ON_AIR_ONLY = true;
+    player.playVod({ ...movie, resumeSecs: 90 });
+    expect(pipeline.load).toHaveBeenLastCalledWith(movie.url, null, { direct: true, startSeconds: 90 });
+    player.playVod({ ...movie, resumeSecs: 0 });
+    expect(pipeline.load).toHaveBeenLastCalledWith(movie.url, null, { direct: true });
   });
 
   it('reloads a title at its position with its subtitles', () => {

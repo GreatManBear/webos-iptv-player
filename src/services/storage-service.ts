@@ -1250,6 +1250,9 @@ export const StorageService = {
     if (!chKey) return;
     const entries = this.getRecentlyWatchedLive().filter(entry => entry.channelKey !== chKey);
     entries.unshift({ channelKey: chKey, updatedAt: now ?? Date.now() });
+    this.setRecentlyWatchedLive(entries);
+  },
+  setRecentlyWatchedLive(entries: RecentlyWatchedLiveEntry[]): void {
     const next = entries.slice(0, CONFIG.RECENTLY_WATCHED.MAX_LIVE_ENTRIES);
     if (!userData) {
       set('recently_watched_live', next);
@@ -1334,6 +1337,7 @@ export const StorageService = {
   },
 
   getGuideLayout(): GuideLayout {
+    if (CONFIG.ON_AIR_ONLY) return 'timeline';
     return get<unknown>('guide_layout', 'schedule') === 'timeline' ? 'timeline' : 'schedule';
   },
   setGuideLayout(val: GuideLayout): void {
@@ -1613,6 +1617,16 @@ export const StorageService = {
   },
   setSelectedXtreamAccountId(id: string): void {
     set('selectedXtream', id);
+  },
+
+  /** Favorite and recent channels belong to no account, so people sharing one
+   *  login get theirs swapped in: `from` keeps the current ones, `to` returns. */
+  swapProfileChannels(from: string, to: string): void {
+    if (from === to) return;
+    set(`profile_channels:${from}`, { favorites: this.getFavorites(), recent: this.getRecentlyWatchedLive() });
+    const saved = get<{ favorites?: unknown; recent?: unknown }>(`profile_channels:${to}`, {});
+    this.setFavorites(Array.isArray(saved.favorites) ? saved.favorites as string[] : []);
+    this.setRecentlyWatchedLive(Array.isArray(saved.recent) ? saved.recent as RecentlyWatchedLiveEntry[] : []);
   },
 
   // What loads into Live and the guide: one Xtream account at a time.

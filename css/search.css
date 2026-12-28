@@ -319,3 +319,145 @@
   font-size: 26px;
   color: var(--text-secondary);
 }
+
+/* Recent: two poster rows with their captions fit under the bar. */
+.recent-view {
+  padding-top: 16px;
+  padding-bottom: 24px;
+}
+
+.recent-view::-webkit-scrollbar { display: none; }
+.recent-view .catalog-rail { margin-bottom: 8px; }
+.recent-view .catalog-rail-title { margin-bottom: 4px; }
+
+/* On Air Hub's sports pages. */
+.catalog-tile.game-card.focused .game-logo { outline: none; box-shadow: none; }
+
+.sports-view .game-logo .catalog-poster,
+.sports-view .replay-logo .catalog-poster { padding: 0; font-size: 28px; }
+
+.catalog-tile.game-card { position: relative; width: 430px; height: 236px; }
+.catalog-poster-wrap.game-picture { width: 100%; height: 100%; }
+
+.game-front {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px 44px;
+  border-radius: calc(var(--radius) * 1.5);
+  background: rgba(0, 0, 0, 0.66);
+  color: #fff;
+}
+
+.game-team { width: 150px; text-align: center; }
+
+.catalog-poster-wrap.game-logo {
+  display: block;
+  width: 88px;
+  height: 88px;
+  margin: 0 auto;
+  border-radius: 0;
+  background: none;
+}
+
+.game-name {
+  display: block;
+  margin-top: 10px;
+  overflow: hidden;
+  font-size: 20px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.game-score { flex: 1; font-size: 26px; font-weight: 700; text-align: center; white-space: nowrap; }
+.game-title { width: 100%; font-size: 26px; font-weight: 600; text-align: center; }
+
+.game-when {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 14px;
+  font-size: 20px;
+  text-align: center;
+  color: #fff;
+}
+
+.confirmation-prompt.game-channels { background: rgba(0, 0, 0, 0.8); }
+
+.game-channels-dialog {
+  width: 760px;
+  padding: 36px 40px;
+  box-sizing: border-box;
+  border-radius: calc(var(--radius) * 2);
+  background: var(--bg-secondary);
+}
+
+.game-channels-title { margin: 0; font-size: 34px; }
+.game-channels-sub { margin: 6px 0 20px; font-size: 24px; color: var(--text-secondary); }
+.game-channels-list { max-height: 560px; padding: 4px; overflow-x: hidden; overflow-y: auto; }
+.game-channels-list::-webkit-scrollbar { display: none; }
+
+.game-channel {
+  display: block;
+  width: 100%;
+  height: 68px;
+  padding: 0 24px;
+  overflow: hidden;
+  font: inherit;
+  font-size: 26px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: var(--radius);
+}
+
+.game-channels-list .game-channel.focused { transform: none; box-shadow: none; border-color: var(--focus-ring); background: rgb(var(--accent-rgb) / 0.2); }
+
+.sports-filter { display: flex; flex-wrap: wrap; margin-bottom: 8px; }
+
+.sports-chip {
+  height: 56px;
+  margin: 0 12px 12px 0;
+  padding: 0 26px;
+  font: inherit;
+  font-size: 24px;
+  color: var(--text-secondary);
+  background: var(--bg-tertiary);
+  border: 2px solid transparent;
+  border-radius: 28px;
+}
+
+.sports-chip.active { color: var(--text-primary); background: var(--accent-dim); }
+.sports-chip.focused { border-color: var(--focus-ring); color: var(--text-primary); }
+.replay-day { margin: 18px 0 8px; font-size: 26px; color: var(--text-secondary); }
+
+.replay-row {
+  display: flex;
+  align-items: center;
+  height: 84px;
+  padding: 0 20px;
+  border: 2px solid transparent;
+  border-radius: var(--radius);
+}
+
+.replay-row.focused { border-color: var(--focus-ring); background: rgb(var(--accent-rgb) / 0.16); }
+
+.catalog-poster-wrap.replay-logo {
+  flex-shrink: 0;
+  width: 60px;
+  height: 60px;
+  margin-right: 24px;
+  border-radius: 0;
+  background: none;
+}
+
+.replay-name { overflow: hidden; font-size: 28px; text-overflow: ellipsis; white-space: nowrap; }

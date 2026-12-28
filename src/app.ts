@@ -32,7 +32,7 @@ import { EpgGrid } from './components/epg-grid';
 import { Settings, type SaveAction } from './components/settings';
 import { Sidebar } from './components/sidebar';
 import { PlayerMenu } from './components/player-menu';
-import { TabBar, type Section, sectionForView, syncTabBarOverArt } from './components/tab-bar';
+import { SECTIONS, TabBar, type Section, sectionForView, syncTabBarOverArt } from './components/tab-bar';
 import { Movies } from './components/movies';
 import { Series } from './components/series';
 import { Search } from './components/search';
@@ -73,11 +73,23 @@ import type {
   VodItem,
 } from './types';
 import { getLocale, initLocale, resolveLocale, setLocale, t, tp } from './i18n';
+import { installOnAirBridge } from './services/onair-bridge';
+import { adoptListAccounts, installListCatalog, listProfiles } from './services/list-catalog';
+import { adoptOnAirLogin, dropOutdatedCatalog, isOnAirAccount, OnAirAccount } from './services/onair-account';
+import type { OnAirProfile } from './services/onair-bridge';
+import { ProfilePicker } from './components/profile-picker';
+import { Recent } from './components/recent';
+import { SportsLive, SportsReplays } from './components/sports';
+import { PictureInPicture } from './components/picture-in-picture';
+import { GuidePreview } from './components/guide-preview';
+
+installOnAirBridge();
+installListCatalog();
 
 const log = createLogger('App');
 
 type ViewName = 'channels' | 'player' | 'epg' | 'settings' | 'parental-controls' | 'reminders'
-  | 'movies' | 'series' | 'search';
+  | 'movies' | 'series' | 'search' | 'recent' | 'sports-live' | 'sports-replays';
 
 class App {
   private views!: Record<ViewName, HTMLElement>;
@@ -91,6 +103,10 @@ class App {
   private player!: Player;
   private livePreview!: LivePreview;
   private epgGrid!: EpgGrid;
+  // On Air Hub's guide plays a channel in a window before the full screen.
+  private guidePreview: GuidePreview | null = null;
+  private pip: PictureInPicture | null = null;
+  private accountSyncedAt = 0;
   private settings!: Settings;
   private parentalControls!: ParentalControls;
   private parentalPinPrompt = new ParentalPinPrompt();
@@ -106,6 +122,9 @@ class App {
   private historyDropdown!: SearchHistoryDropdown;
   private movies!: Movies;
   private series!: Series;
+  private recent!: Recent;
+  private sportsLive!: SportsLive;
+  private sportsReplays!: SportsReplays;
   private companion: CompanionClient | null = null;
   private lastSearchQuery = '';
   private enterChannelsAfterUploadSync = false;
@@ -126,6 +145,11 @@ class App {
     apply: superseded => this.applyPlaylistRefresh(superseded),
   });
   private loadSources = '';
+  private readonly profilePicker = new ProfilePicker();
+  private readonly onAirAsked = new Set<string>();
+  private listProfileAsked = false;
+  // Kept from the last load, so the button's list opens at once.
+  private onAirProfiles: { account: string; list: OnAirProfile[]; current: number } | null = null;
   // The load confirmation toast owns the screen until loadData() settles.
   private loadingData = false;
   // A newer loadData() supersedes an older one still running.
@@ -146,6 +170,19 @@ class App {
     log.info('Initializing app');
     await StorageService.init();
     StorageService.setMigratedReminderHandler(removed => ReminderService.migrated(removed));
+    if (CONFIG.ON_AIR_ONLY) await dropOutdatedCatalog(clearCachedCatalog);
+    const onAir = CONFIG.ON_AIR_ONLY ? adoptOnAirLogin(StorageService.getPlaylists()) : null;
+    if (onAir) {
+      StorageService.setPlaylists(onAir.playlists);
+      StorageService.setSelectedXtreamAccountId(onAir.account);
+    }
+    const adopted = onAir ? null : adoptListAccounts(StorageService.getPlaylists(), StorageService.getManualEpgSources());
+    if (adopted) {
+      StorageService.setPlaylists(adopted.playlists);
+      // Only the selected account loads.
+      StorageService.setSelectedXtreamAccountId(adopted.account);
+      StorageService.setManualEpgSources(adopted.guides);
+    }
     ParentalControlService.reload();
     // The phone shows the recent and favorite channels as soon as they change.
     StorageService.setChannelListsChangedHandler(() => this.companion?.notify());
@@ -171,6 +208,9 @@ class App {
       movies: $('#view-movies')!,
       series: $('#view-series')!,
       search: $('#view-search')!,
+      recent: $('#view-recent')!,
+      'sports-live': $('#view-sports-live')!,
+      'sports-replays': $('#view-sports-replays')!,
     };
 
     this.channelList = new ChannelList(
@@ -197,8 +237,11 @@ class App {
       },
     );
     this.player = new Player(this.views.player, () => {
+      // What the corner played has ended; the page around it stays.
+      if (this.pip?.active) return;
       this.channelList.render();
-      this.showView('channels');
+      if (this.viewStack.includes('recent')) this.showRecent();
+      else if (!CONFIG.ON_AIR_ONLY || !this.returnToOrigin()) this.showView('channels');
     }, (idx, catchupStart) => {
       this.channelList.setPlaying(idx, catchupStart);
       this.scheduleLiveGuide();
@@ -209,6 +252,8 @@ class App {
       this.sidebar.refresh();
     }, () => {
       this.livePreview?.refresh();
+      this.guidePreview?.refresh();
+      this.pip?.refresh();
       this.menu.refresh();
       this.companion?.notify();
     },
@@ -229,12 +274,22 @@ class App {
         if (!this.isCurrentView('player')) this.showView('player');
         action();
       },
-    ), section => this.menu.show(section));
+    ), (section) => {
+      if (section === 'pip') this.startPip();
+      else this.menu.show(section);
+    });
     this.epgGrid = new EpgGrid(
       this.views.epg,
-      (idx, catchup, scope) => this.playChannel(idx, catchup, scope),
+      (idx, catchup, scope) => {
+        if (this.guidePreview && !catchup) {
+          this.replacePip();
+          this.guidePreview.select(idx, scope ?? null);
+        }
+        else this.playChannel(idx, catchup, scope);
+      },
       () => this.leaveUp(),
       () => this.openReminderManager('epg'),
+      CONFIG.ON_AIR_ONLY ? () => this.guidePreview?.state ?? null : undefined,
     );
     this.reminderManager = new ReminderManager(this.views.reminders, () => {
       if (this.reminderManagerOrigin === 'epg') {
@@ -276,6 +331,7 @@ class App {
       showPlayer: () => this.showView('player'),
       playFullscreen: (index, catchup, scope) => this.playChannel(index, catchup, scope),
       blurTabBar: () => this.tabBar.blur(),
+      ...(CONFIG.ON_AIR_ONLY ? { previewsElsewhere: view => view === 'epg' || !!this.pip?.active } : {}),
       expansionBlocked: () => this.reminderPrompt.visible,
       isFavorite: channel => {
         const favorites = StorageService.getFavorites();
@@ -283,9 +339,36 @@ class App {
       },
       toggleFavorite: channel => this.toggleChannelFavorite(channel),
     });
-    window.addEventListener('resize', () => this.livePreview.refreshLayout());
+    if (CONFIG.ON_AIR_ONLY) {
+      this.guidePreview = new GuidePreview({
+        player: this.player,
+        getCurrentView: () => this.viewStack[this.viewStack.length - 1],
+        getSlot: () => this.epgGrid.previewSlot,
+        showPlayer: () => this.showView('player'),
+        smallPicture: () => (this.pip?.active ? this.player.getLivePlaybackSnapshot() : null),
+        replaceSmallPicture: () => { this.replacePip(); },
+        onChange: () => this.epgGrid.refreshPreview(),
+      });
+      this.pip = new PictureInPicture({
+        player: this.player,
+        getGuideSlot: () => (this.isCurrentView('epg') ? this.epgGrid.previewSlot : null),
+        onExpand: () => { this.expandPip(); },
+        onTitleChange: () => {
+          const view = this.viewStack[this.viewStack.length - 1];
+          if (view === 'movies' || view === 'series') this[view].refreshOpenTitle();
+        },
+      });
+    }
+    window.addEventListener('resize', () => {
+      this.livePreview.refreshLayout();
+      this.guidePreview?.refreshLayout();
+      this.pip?.refresh();
+    });
     // Pointer clicks and wheel scrolls never reach handleKey.
-    const countAction = (): void => { this.userActions++; };
+    const countAction = (): void => {
+      this.userActions++;
+      if (this.pip) this.pip.fresh = false;
+    };
     document.addEventListener('mousedown', countAction, true);
     document.addEventListener('nav:wheel', countAction, true);
     ParentalControlService.subscribe((concealmentChanged, uploadChanged) =>
@@ -300,6 +383,7 @@ class App {
       } else {
         this.livePreview.refresh();
         this.livePreview.refreshLayout();
+        if (CONFIG.ON_AIR_ONLY) this.refreshShownPage();
       }
       this.scheduleLiveGuide();
     });
@@ -342,9 +426,13 @@ class App {
       onRevealTabBar: () => this.leaveUp(),
       onBack: () => this.goLive(),
       onPlayVod: (req) => {
+        this.replacePip();
         this.player.playVod({
           ...req,
           onBack: () => {
+            if (this.pip?.active) return;
+            // Made full screen again over another page.
+            if (CONFIG.ON_AIR_ONLY && !this.viewStack.includes('movies') && this.returnToOrigin()) return;
             this.showView('movies');
             this.movies.refreshPlaybackState();
           },
@@ -355,9 +443,13 @@ class App {
       onRevealTabBar: () => this.leaveUp(),
       onBack: () => this.goLive(),
       onPlayVod: (req) => {
+        this.replacePip();
         this.player.playVod({
           ...req,
           onBack: () => {
+            if (this.pip?.active) return;
+            // Made full screen again over another page.
+            if (CONFIG.ON_AIR_ONLY && !this.viewStack.includes('series') && this.returnToOrigin()) return;
             this.showView('series');
             this.series.refreshPlaybackState();
           },
@@ -398,6 +490,60 @@ class App {
           ));
       },
     });
+    this.recent = new Recent(this.views.recent, {
+      onRevealTabBar: () => this.leaveUp(),
+      onBack: () => this.goLive(),
+      onPlayChannel: (idx, catchup) => { this.tabBar.blur(); this.playChannel(idx, catchup); },
+      onOpenMovie: (account, vod) => {
+        this.tabBar.blur();
+        this.showView('movies');
+        this.movies.openItem(account, vod, () => this.showRecent())
+          .catch((err) => log.error(
+            'Open movie failed',
+            'event=xtream.view.open.failed',
+            'operation=movie_recent',
+            err,
+          ));
+      },
+      onOpenSeries: (account, series) => {
+        this.tabBar.blur();
+        this.showView('series');
+        this.series.openItem(account, series, () => this.showRecent())
+          .catch((err) => log.error(
+            'Open series failed',
+            'event=xtream.view.open.failed',
+            'operation=series_recent',
+            err,
+          ));
+      },
+    });
+    this.sportsLive = new SportsLive(this.views['sports-live'], {
+      onRevealTabBar: () => this.leaveUp(),
+      onBack: () => this.goLive(),
+      onPlayChannel: ({ channel, index }) => {
+        this.tabBar.blur();
+        if (index >= 0) this.playChannel(index);
+        else {
+          this.replacePip();
+          this.player.playUnlisted(channel);
+        }
+      },
+    });
+    this.sportsReplays = new SportsReplays(this.views['sports-replays'], {
+      onRevealTabBar: () => this.leaveUp(),
+      onBack: () => this.goLive(),
+      onOpenReplay: (account, replay) => {
+        this.tabBar.blur();
+        this.showView('movies');
+        this.movies.openItem(account, replay, () => this.showSports('sports-replays'))
+          .catch((err) => log.error(
+            'Open replay failed',
+            'event=xtream.view.open.failed',
+            'operation=sports_replay',
+            err,
+          ));
+      },
+    });
     this.historyDropdown = new SearchHistoryDropdown({
       onPick: (query) => {
         this.tabBar.setSearchQuery(query);
@@ -410,7 +556,11 @@ class App {
       onDismiss: () => this.tabBar.closeSearch(),
     });
     this.tabBar = new TabBar({
-      onSwitch: (section) => this.switchSection(section),
+      onSwitch: (section) => {
+        // Passed over other tabs and came back.
+        if (CONFIG.ON_AIR_ONLY && this.isCurrentView(SECTIONS.find(s => s.id === section)!.view)) return;
+        this.switchSection(section);
+      },
       onEnter: (section, via, chosen) => this.enterSection(section, via, chosen),
       onSearchQuery: (query) => this.handleSearchQuery(query),
       onSearchLeave: () => {
@@ -422,6 +572,7 @@ class App {
       },
       onSearchClose: () => this.handleSearchClose(),
       onSelectAccount: (id) => { void this.selectXtreamAccount(id); },
+      onSwitchProfile: () => this.switchOnAirProfile(),
       onAccountMenuOpen: () => this.historyDropdown.close('account-menu'),
       onAccountMenuClose: (reason, hit) => {
         // A click into the content dismissed the menu; that click's select
@@ -450,6 +601,7 @@ class App {
       FocusRing.sync();
       Focus.input();
       this.companion?.notify();
+      this.followPip();
     });
     this.companion = this.createCompanion();
     this.initFocusScopes();
@@ -615,11 +767,118 @@ class App {
         playlist.source === 'xtream' && playlist.xtream && isSourceEnabled(playlist));
     this.tabBar.setSections(xtreamAccounts.length > 0);
     this.tabBar.setAccounts(xtreamAccounts, this.activeXtreamAccount()?.id ?? '');
+    this.showProfileButton();
     this.channelList.render();
     this.sidebar.refresh();
     this.livePreview?.refresh();
     this.showLiveCategoryNotices();
     return true;
+  }
+
+  // Once per start for each account whose service has profiles; asks only
+  // while none was ever chosen.
+  private askOnAirProfile(): void {
+    const account = StorageService.getPlaylists().filter(isSourceEnabled)
+      .find(entry => isOnAirAccount(entry) && !this.onAirAsked.has(entry.id));
+    if (account) this.pickOnAirProfile(account, false);
+  }
+
+  // The profile button: any time, for the account in use.
+  private switchOnAirProfile(): void {
+    const account = this.activeXtreamAccount();
+    if (account && isOnAirAccount(account)) this.pickOnAirProfile(account, true);
+  }
+
+  private pickOnAirProfile(account: PlaylistEntry, asked: boolean): void {
+    if (this.profilePicker.visible) return;
+    this.onAirAsked.add(account.id);
+    void (async () => {
+      const known = asked && this.onAirProfiles?.account === account.id ? this.onAirProfiles : null;
+      const [profiles, current] = known ? [known.list, known.current]
+        : await Promise.all([OnAirAccount.profiles(account), OnAirAccount.current(account)]);
+      if (this.profilePicker.visible) return;
+      // The profile chosen last stays until the button changes it.
+      const remembered = !asked && profiles.some(p => p.number === current);
+      const picked = remembered ? current : profiles.length && (asked || profiles.length > 1)
+        ? await this.profilePicker.choose(profiles, current) : profiles[0]?.number;
+      // Back from the button's list changes nothing.
+      if (asked && (picked === null || picked === current)) return;
+      const profile = picked ?? current;
+      if (!profile) {
+        // Without a profile nothing syncs, so the next load asks again.
+        this.onAirAsked.delete(account.id);
+        return;
+      }
+      // What plays belongs to the profile being left.
+      if (asked && this.player.isOccupied()) this.player.stop();
+      await OnAirAccount.choose(account, profile);
+      this.accountSyncedAt = Date.now();
+      this.onAirProfiles = { account: account.id, list: profiles, current: profile };
+      this.showProfileButton();
+      this.syncOnAirChannels();
+      if (this.isCurrentView('movies')) this.movies.refreshPlaybackState();
+      else if (this.isCurrentView('series')) this.series.refreshPlaybackState();
+      else if (this.isCurrentView('recent')) this.recent.refresh();
+      else if (this.isCurrentView('channels')) this.channelList.render();
+    })().catch((err) => {
+      this.onAirAsked.delete(account.id);
+      log.warn('Profile sync failed', 'event=onair.profile.failed', err);
+      showToast(t('profiles.syncFailed'));
+    });
+  }
+
+  private showProfileButton(): void {
+    const account = this.activeXtreamAccount();
+    const known = this.onAirProfiles?.account === account?.id ? this.onAirProfiles : null;
+    this.tabBar.setProfile(!account || !isOnAirAccount(account) ? null
+      : known?.list.find(p => p.number === known.current) ?? { number: 0, name: '' });
+  }
+
+  // Once per start, when several people share one list login.
+  private askListProfile(): void {
+    const account = this.activeXtreamAccount();
+    const people = listProfiles(StorageService.getPlaylists(), account);
+    if (this.listProfileAsked || people.length < 2 || this.profilePicker.visible) return;
+    this.listProfileAsked = true;
+    void this.profilePicker.choose(
+      people.map((p, i) => ({ number: i + 1, name: p.name })),
+      people.findIndex(p => p.id === account?.id) + 1,
+    ).then((picked) => {
+      const person = picked ? people[picked - 1] : null;
+      if (person && person.id !== this.activeXtreamAccount()?.id) void this.selectXtreamAccount(person.id);
+    });
+  }
+
+  // The TV may come back hours later with the app still open.
+  private refreshShownPage(): void {
+    const account = this.activeXtreamAccount();
+    if (!account || this.loadingData) return;
+    this.syncOnAirAccount(account);
+    const view = this.viewStack[this.viewStack.length - 1];
+    if (view === 'movies' || view === 'series') this[view].reopenIfOld(account);
+    else if (view === 'recent') this.recent.open(account, false);
+    else if (view === 'sports-live') this.sportsLive.open(account, false);
+    else if (view === 'sports-replays') this.sportsReplays.open(account, false);
+  }
+
+  // What the profile watched or saved on other devices since the last look.
+  private syncOnAirAccount(account: PlaylistEntry): void {
+    if (!isOnAirAccount(account) || Date.now() - this.accountSyncedAt < CONFIG.ON_AIR_SYNC_MS) return;
+    this.accountSyncedAt = Date.now();
+    OnAirAccount.refresh(account).then((changed) => {
+      if (!changed) return;
+      if (this.isCurrentView('movies')) this.movies.refreshPlaybackState();
+      else if (this.isCurrentView('series')) this.series.refreshPlaybackState();
+    }, err => log.warn('Account not refreshed', 'event=onair.refresh.failed', err));
+  }
+
+  private syncOnAirChannels(): void {
+    if (!PlaylistService.channels.length) return;
+    for (const account of StorageService.getPlaylists().filter(isSourceEnabled).filter(isOnAirAccount)) {
+      OnAirAccount.syncChannels(account, PlaylistService.channels).then(() => {
+        if (this.isCurrentView('channels')) this.channelList.render();
+      }, err => log.warn('Channel favorites sync failed', 'event=onair.favorites.failed', err));
+    }
   }
 
   private async loadData(
@@ -672,7 +931,7 @@ class App {
         this.channelList.render();
         this.settings.render();
         this.showView('settings');
-        showToast(t('app.welcome'));
+        showToast(t(CONFIG.ON_AIR_ONLY ? 'app.welcomeOnAir' : 'app.welcome'));
         return;
       }
 
@@ -681,6 +940,7 @@ class App {
         const xtreamAccounts = enabled.filter((p) => p.source === 'xtream' && p.xtream);
         this.tabBar.setSections(enabled.some((p) => p.source === 'xtream'));
         this.tabBar.setAccounts(xtreamAccounts, this.activeXtreamAccount()?.id ?? '');
+    this.showProfileButton();
       };
       // Live shows at once and the keys work throughout: its list fills in
       // as channels arrive, with the progress along the tab bar.
@@ -696,6 +956,8 @@ class App {
         StorageService.setSelectedXtreamAccountId(account.id);
       }
       dockTabs();
+      this.askOnAirProfile();
+      this.askListProfile();
       this.channelList.setLoading(true);
       this.epgGrid.setLoading(true);
       if (mode === 'live') this.showView('channels');
@@ -781,6 +1043,7 @@ class App {
       this.tabBar.setLoadProgress(1);
       if (previousChannels) this.restoreUploadSelection(previousChannels);
       this.player.syncCurrentIndex(mode === 'upload' ? 'upload' : 'refresh');
+      this.syncOnAirChannels();
       await ChannelHealthService.initialize();
       if (superseded()) return;
       log.info('Channels loaded:', PlaylistService.channels.length,
@@ -904,7 +1167,9 @@ class App {
     if (name !== 'movies' && name !== 'series' && name !== 'search' && name !== 'player') {
       this.leaveCatalogs();
     }
+    this.pip?.beforeViewChange(this.viewStack[this.viewStack.length - 1], name);
     this.livePreview?.beforeViewChange(name);
+    if (name !== 'sports-live') this.sportsLive?.closePicker();
     if (name !== 'channels' && this.channelList.isEditing) this.channelList.exitEditMode();
     // Re-assert the persisted theme on every view transition. This reverts any
     // unsaved live preview when Settings closes (Back / section switch / Cancel)
@@ -954,6 +1219,9 @@ class App {
     // search box is open — it overlays other views but stays "Search".
     if (section && !this.tabBar.searchOpen) this.tabBar.setActive(section);
     this.livePreview?.refresh();
+    this.guidePreview?.refresh();
+    this.pip?.refresh();
+    this.followPip();
     if (name === 'channels') this.showLiveCategoryNotices();
     this.scheduleLiveGuide();
     if (name !== 'epg') XtreamEpg.release('guide');
@@ -1000,7 +1268,7 @@ class App {
     }
     if (section === 'live') {
       if (!this.livePreview.returnFromFullscreen(false)) {
-        this.player.stop();
+        this.stopForBrowsing();
         this.showView('channels');
         this.channelList.render();
         // A switch from the bar lands on the entry point the bar's Down resumes.
@@ -1008,13 +1276,14 @@ class App {
       }
       return;
     }
-    this.player.stop();
+    this.stopForBrowsing();
     if (section === 'epg') { this.openEpg(); return; }
     if (section === 'movies') {
       this.showView('movies');
       const account = this.activeXtreamAccount();
       if (account) {
-        this.movies.open(account)
+        this.syncOnAirAccount(account);
+        this.movies.reopen(account)
           .catch((err) => log.error(
             'Movies open failed',
             'event=xtream.view.open.failed',
@@ -1028,7 +1297,8 @@ class App {
       this.showView('series');
       const seriesAccount = this.activeXtreamAccount();
       if (seriesAccount) {
-        this.series.open(seriesAccount)
+        this.syncOnAirAccount(seriesAccount);
+        this.series.reopen(seriesAccount)
           .catch((err) => log.error(
             'Series open failed',
             'event=xtream.view.open.failed',
@@ -1036,6 +1306,15 @@ class App {
             err,
           ));
       }
+      return;
+    }
+    if (section === 'sports-live' || section === 'sports-replays') {
+      this.showSports(section, !this.tabBar.focused);
+      return;
+    }
+    if (section === 'recent') {
+      this.showView('recent');
+      this.recent.open(this.activeXtreamAccount(), !this.tabBar.focused);
       return;
     }
     if (section === 'settings') {
@@ -1147,6 +1426,9 @@ class App {
     this.epgGrid.focusChannel(this.player.getCurrentIndex());
     this.showView('epg');
     this.epgGrid.render(true);
+    // The window is there only now.
+    this.guidePreview?.refreshLayout();
+    this.pip?.refresh();
     const renderEpg = () => this.refreshEpgDependentViews();
     EpgService.refresh(renderEpg).then(renderEpg);
   }
@@ -1155,8 +1437,12 @@ class App {
     this.applyDisplayTz();
     this.channelList.render();
     // A Guide opened before its programs arrived shows none until redrawn.
-    if (this.isCurrentView('epg')) this.epgGrid.render();
-    else this.epgGrid.releaseStaleChannels();
+    if (this.isCurrentView('epg')) {
+      this.epgGrid.render();
+      this.guidePreview?.refreshLayout();
+      this.pip?.refresh();
+    } else this.epgGrid.releaseStaleChannels();
+    if (this.isCurrentView('recent')) this.recent.refresh();
     this.livePreview.refresh();
     this.player.refreshOsd();
     this.scheduleLiveGuide();
@@ -1274,6 +1560,14 @@ class App {
         this.settings.resumeFocus();
         return;
       }
+      if (section === 'recent') {
+        this.recent.resumeFocus();
+        return;
+      }
+      if (section === 'sports-live' || section === 'sports-replays') {
+        (section === 'sports-live' ? this.sportsLive : this.sportsReplays).resumeFocus();
+        return;
+      }
       // The catalog resumes its tile even when a wheel-scrolled rail no
       // longer renders it; enter('resume') would fall back to the first.
       if (section === 'movies' || section === 'series') {
@@ -1302,7 +1596,19 @@ class App {
     }
   }
 
+  private showSports(view: 'sports-live' | 'sports-replays', takeFocus = true): void {
+    this.showView(view);
+    (view === 'sports-live' ? this.sportsLive : this.sportsReplays).open(this.activeXtreamAccount(), takeFocus);
+  }
+
+  private showRecent(): void {
+    this.showView('recent');
+    this.recent.open(this.activeXtreamAccount());
+  }
+
   private goLive(): void {
+    // Back from the last page leads to the picture in the corner.
+    if (this.expandPip()) return;
     this.movies.deactivate();
     this.series.deactivate();
     this.search.deactivate();
@@ -1355,7 +1661,11 @@ class App {
   // whichever account-scoped section is showing.
   // The parental manager switches inside its PIN session, so it doesn't relock.
   private selectXtreamAccount(id: string, relock = true): Promise<void> {
-    const previous = this.activeXtreamAccount()?.id;
+    const active = this.activeXtreamAccount();
+    const previous = active?.id;
+    if (previous && listProfiles(StorageService.getPlaylists(), active).some(p => p.id === id)) {
+      StorageService.swapProfileChannels(previous, id);
+    }
     StorageService.setSelectedXtreamAccountId(id);
     if (relock) ParentalControlService.lock('account-switched');
     const account = this.activeXtreamAccount();
@@ -1368,6 +1678,7 @@ class App {
         .filter((p) => p.source === 'xtream' && p.xtream && isSourceEnabled(p)),
       account.id,
     );
+    this.showProfileButton();
     this.reopenAccountSection(account);
     if (account.id === previous) return Promise.resolve();
     this.companion?.accountChanged();
@@ -1528,7 +1839,8 @@ class App {
   private companionSection(): CompanionSection | null {
     const view = this.viewStack[this.viewStack.length - 1];
     if (view === 'player') return null;
-    return sectionForView(view);
+    const section = sectionForView(view);
+    return section === 'recent' || section === 'sports-live' || section === 'sports-replays' ? null : section;
   }
 
   // As the title's own Watchlist button does, toast and all.
@@ -1553,6 +1865,7 @@ class App {
       ...(kind === 'movie' ? { containerExtension: (item as VodItem).containerExtension } : {}),
       addedAt: Date.now(),
     });
+    OnAirAccount.savedChanged(account, listKind, id);
     showToast(t(result === 'full' ? 'catalog.watchlistFull'
       : result === 'added' ? 'catalog.watchlistAdded' : 'catalog.watchlistRemoved'));
     const view = kind === 'movie' ? this.movies : this.series;
@@ -1579,7 +1892,101 @@ class App {
     this.showView(section);
   }
 
+  // The picture on the full screen goes to a corner, over the page it was
+  // started from.
+  private startPip(): void {
+    if (!this.pip) return;
+    if (!this.player.canMinimize()) {
+      showToast(t('player.pipUnavailable'));
+      return;
+    }
+    this.sidebar.hide();
+    this.menu.hide();
+    if (this.returnToGuide()) this.pip.moveToGuide();
+    else {
+      const title = this.player.titleOrigin();
+      if (title) title();
+      else if (this.viewStack.includes('recent')) this.showRecent();
+      else if (!this.returnToOrigin()) {
+        this.showView('channels');
+        this.channelList.render();
+      }
+      this.pip.start(true);
+      // Not every remote has a Play key to wake a frozen small picture.
+      if (this.player.getVideoElement()?.paused) this.player.handleAction('play');
+    }
+  }
+
+  private followPip(): void {
+    this.pip?.follow(this.pip.fresh || (this.tabBar.focused && !this.tabBar.searchOpen));
+  }
+
+  private expandPip(): boolean {
+    if (!this.pip?.keeps(this.viewStack[this.viewStack.length - 1])) return false;
+    this.tabBar.blur();
+    this.showView('player');
+    this.player.showOSD();
+    return true;
+  }
+
+  // Something else plays now: the place in what the corner showed is kept.
+  private replacePip(): void {
+    if (this.pip?.active) this.player.stop();
+  }
+
+  // Going to another page ends playback, unless it goes on in the corner.
+  private stopForBrowsing(): void {
+    if (!this.pip?.keeps(this.viewStack[this.viewStack.length - 1])) this.player.stop();
+  }
+
+  // Back from a channel the guide opened: the guide as it was, the channel
+  // going on in its window.
+  private returnToGuide(): boolean {
+    if (!this.guidePreview || !this.viewStack.includes('epg') || !this.guidePreview.keepPlaying()) return false;
+    this.showGuideAgain();
+    return true;
+  }
+
+  private showGuideAgain(): void {
+    this.epgGrid.followChannel(this.player.getCurrentIndex());
+    this.showView('epg');
+    this.epgGrid.render();
+    this.guidePreview?.refresh();
+  }
+
+  // Playback ended with Back: the section it was started from shows again.
+  private returnToOrigin(): boolean {
+    const origin = this.viewStack.find(view => view !== 'player');
+    switch (origin) {
+      case 'epg':
+        this.showGuideAgain();
+        return true;
+      case 'sports-live':
+      case 'sports-replays':
+        this.showSports(origin);
+        return true;
+      case 'recent':
+        this.showRecent();
+        return true;
+      case 'channels':
+        this.showView('channels');
+        this.channelList.render();
+        return true;
+      case 'search':
+        this.returnToSearch();
+        return true;
+      case 'movies':
+      case 'series':
+        this.showView(origin);
+        this[origin].ensureLoaded(this.activeXtreamAccount());
+        return true;
+      default:
+        return false;
+    }
+  }
+
   private playChannel(index: number, catchup?: CatchupInfo, scope: ChannelScope | null = null): void {
+    this.replacePip();
     this.player.play(index, catchup, scope, false);
   }
 
@@ -1680,6 +2087,9 @@ class App {
       movies: this.movies.focusScope,
       series: this.series.focusScope,
       search: this.search.focusScope,
+      recent: this.recent.focusScope,
+      'sports-live': this.sportsLive.focusScope,
+      'sports-replays': this.sportsReplays.focusScope,
       reminders: this.reminderManager.focusScope,
       player: Focus.register({
         id: 'view.player', root: this.views.player, defaultKey: () => null, leaveFor: { up: 'tabbar' },
@@ -1699,7 +2109,7 @@ class App {
   private handleKey(action: Action, event?: NumberEvent): void {
     this.userActions++;
     const currentView = this.viewStack[this.viewStack.length - 1];
-    const owner = Focus.owner();
+    let owner = Focus.owner();
 
     log.debug('Key routed', 'event=key.action', `action=${action}`,
       `view=${currentView}`, `owner=${owner?.id ?? 'none'}`,
@@ -1714,7 +2124,34 @@ class App {
     }
     if (action === 'number') hideNumberEntry();
 
+    // The playback keys act on the picture in the corner, whatever has the focus.
+    if (this.pip?.active) {
+      if (action === 'stop') {
+        this.player.stop();
+        return;
+      }
+      if (action === 'play' || action === 'pause') {
+        this.player.handleAction(action);
+        return;
+      }
+      // Back right after the picture became small, or from the tabs, fills the screen again.
+      const tabs = this.tabBar.focused && !this.tabBar.searchOpen && !this.tabBar.accountMenuOpen;
+      if ((action === 'back' && (this.pip.fresh || tabs))
+          || (action === 'yellow' && !(currentView === 'channels' && this.channelList.isEditing))) {
+        this.expandPip();
+        return;
+      }
+      this.pip.fresh = false;
+    } else if (action === 'stop' && this.guidePreview?.state) {
+      this.player.stop();
+      return;
+    }
+    // The tabs would swallow the Guide and Settings keys.
+    if (CONFIG.ON_AIR_ONLY && (action === 'red' || action === 'blue') && this.tabBar.focused && !this.tabBar.searchOpen
+        && !this.tabBar.accountMenuOpen) this.tabBar.blur();
+
     // The scope that owns the keys (by tier, then latest push) takes them first.
+    owner = Focus.owner();
     if (owner?.handle(action, event)) return;
     if (currentView === 'player' && this.player.handleOsdKey(action)) return;
 
@@ -1739,7 +2176,8 @@ class App {
     if (action === 'red' && currentView !== 'epg' && !editingChannels) {
       this.sidebar.hide();
       this.menu.hide();
-      this.player.stop();
+      // The channel on the full screen goes on in the guide's window.
+      if (currentView !== 'player' || !this.guidePreview?.keepPlaying()) this.stopForBrowsing();
       this.leaveSearchBoxFor('epg');
       this.openEpg();
       return;
@@ -1748,7 +2186,7 @@ class App {
       if (currentView === 'epg') this.epgGrid.deactivateFilters();
       this.sidebar.hide();
       this.menu.hide();
-      this.player.stop();
+      this.stopForBrowsing();
       this.leaveSearchBoxFor('settings');
       this.settings.render();
       this.showView('settings');
@@ -1759,10 +2197,10 @@ class App {
       return;
     }
     if (action === 'yellow' && currentView === 'player') {
-      this.player.showOSD();
+      if (this.pip) this.startPip();
+      else this.player.showOSD();
       return;
     }
-
     if (currentView === 'player' && (this.sidebar.visible || this.menu.visible)
         && (action === 'back' || ((action === 'left' || action === 'right') && this.player.playbackOsdVisible()))) {
       // One key dismisses one layer, never also starting a seek underneath it.
@@ -1779,7 +2217,7 @@ class App {
     if (action === 'back') {
       if (currentView === 'player') {
         if (!this.player.cancelScrub() && !this.player.hideOsdForBack()
-            && !this.livePreview.returnFromFullscreen(true)) {
+            && !this.returnToGuide() && !this.livePreview.returnFromFullscreen(true)) {
           this.player.handleAction('back');
         }
         return;
@@ -1792,6 +2230,7 @@ class App {
           this.epgGrid.handleAction('back');
           return;
         }
+        if (this.expandPip()) return;
         this.epgGrid.deactivateFilters();
         this.tabBar.setActive('live');
         this.channelList.render();
@@ -1800,6 +2239,7 @@ class App {
       }
       if (currentView === 'settings') {
         if (this.settings.dismissDropdown()) return;
+        if (this.expandPip()) return;
         this.tabBar.setActive('live');
         this.channelList.render();
         this.showView('channels');
@@ -1812,6 +2252,7 @@ class App {
       if (currentView === 'channels') {
         if (this.livePreview.handleBack()) return;
         if (this.channelList.handleBack()) return;
+        if (this.expandPip()) return;
         const now = Date.now();
         if (now - this.backPressTime < 3000) {
           void this.exitApp();
@@ -1843,6 +2284,15 @@ class App {
         break;
       case 'search':
         this.search.handleAction(action);
+        break;
+      case 'recent':
+        this.recent.handleAction(action);
+        break;
+      case 'sports-live':
+        this.sportsLive.handleAction(action);
+        break;
+      case 'sports-replays':
+        this.sportsReplays.handleAction(action);
         break;
       case 'player':
         if (this.player.isVod()) {
@@ -1965,7 +2415,8 @@ class App {
     if (action === 'green') {
       this.togglePlayingFavorite();
     } else if (action === 'yellow') {
-      this.player.showOSD();
+      if (this.pip) this.startPip();
+      else this.player.showOSD();
     } else {
       this.handleKey(action);
     }
@@ -1979,6 +2430,7 @@ class App {
 
   private toggleChannelFavorite(ch: Channel): void {
     toggleChannelFavorite(ch);
+    OnAirAccount.favoriteChanged(ch);
     const favorites = StorageService.getFavorites();
     showToast(favorites.includes(favoriteKey(ch, favorites))
       ? t('channel.favoriteAdded', { name: ch.name })

@@ -594,6 +594,8 @@ export interface SidecarSubtitle {
   url: string;
   text?: string;
   forced?: boolean;
+  /** `url` is an HLS playlist of WebVTT files instead of one file. */
+  playlist?: boolean;
 }
 
 export interface VodInfo {

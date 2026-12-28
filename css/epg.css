@@ -1309,3 +1309,149 @@ html:not(.keyboard-nav) .preview-list-hints .edit-action:hover {
   color: var(--text-secondary);
   white-space: nowrap;
 }
+
+/* On Air Hub's guide: a picture window, the focused program and the filters
+   above seven rows of two hours. The window is above the video, which plays
+   behind it, and everything else of the guide is below. */
+.epg-top {
+  position: relative;
+  z-index: 4;
+  flex-shrink: 0;
+  display: flex;
+  height: 384px;
+  padding: 12px 24px 20px;
+  box-sizing: border-box;
+}
+
+.epg-preview-slot {
+  position: relative;
+  flex: 0 0 626px;
+  height: 352px;
+  overflow: hidden;
+  border-radius: var(--radius);
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+.epg-preview-idle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  font-size: 24px;
+  color: var(--text-secondary);
+  background: #000;
+}
+
+.epg-preview-idle .edit-key { margin-right: 14px; }
+
+.epg-preview-name {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 6px 14px;
+  overflow: hidden;
+  font-size: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.7);
+}
+
+.epg-tl-detail.epg-info {
+  position: relative;
+  z-index: auto;
+  flex: 1;
+  display: block;
+  min-width: 0;
+  padding: 4px 32px 0;
+  background: none;
+  border: 0;
+}
+
+.epg-info-channel {
+  overflow: hidden;
+  font-size: 24px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--accent);
+}
+
+.epg-info-title {
+  margin-top: 6px;
+  overflow: hidden;
+  font-size: 38px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+
+.epg-info-none { color: var(--text-muted); }
+
+.epg-info-when {
+  display: flex;
+  align-items: center;
+  margin-top: 10px;
+  font-size: 24px;
+  color: var(--text-primary);
+}
+
+.epg-info-when > * { margin-right: 16px; }
+.epg-info-when svg { width: 26px; height: 26px; }
+.epg-info-left { color: var(--text-secondary); }
+
+.epg-info-bar {
+  height: 6px;
+  margin-top: 14px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--bg-tertiary);
+}
+
+.epg-info-bar i { display: block; height: 100%; background: var(--live); }
+
+.epg-info-desc {
+  display: -webkit-box;
+  margin-top: 14px;
+  overflow: hidden;
+  font-size: 21px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.epg-info-hint { margin-top: 18px; }
+.epg-info-hint .edit-hint { font-size: 22px; }
+.epg-info-hint .edit-key.key-ok { font-size: 17px; }
+.epg-view--preview .epg-channel-pane-count { font-size: 18px; }
+
+.epg-side {
+  display: flex;
+  flex: 0 0 460px;
+  flex-direction: column;
+}
+
+.epg-side .epg-filter-bar { padding: 0; background: none; }
+.epg-side .epg-group-control { width: 230px; }
+.epg-side .epg-filter-control,
+.epg-side .epg-search-input { font-size: 20px; }
+.epg-side .epg-group-menu { right: auto; left: 0; }
+.epg-side .epg-legend { height: 56px; padding: 0; }
+.epg-side .epg-legend-item.state-past,
+.epg-side .epg-legend-item.state-future { display: none; }
+.epg-side .epg-reminder-entry { font-size: 20px; }
+
+/* What is on now stands out from what comes later. */
+.epg-view--preview .tl-cell { background: transparent; box-shadow: inset 0 0 0 1px var(--border); }
+.epg-view--preview .tl-cell.is-live {
+  background: rgb(var(--accent-rgb) / 0.22);
+  box-shadow: none;
+}
+.epg-view--preview .tl-cell.is-live .tl-title { font-weight: 700; color: var(--text-primary); }
+.epg-view--preview .tl-cell .tl-title { color: var(--text-secondary); }
+.epg-view--preview .tl-cell.has-bar::before { display: none; }

@@ -34,14 +34,15 @@ const MENU_FOCUS_LAYER = rowFocusLayer('menu-focus-band');
 const PHONE_HIDE_MS = 60000;
 
 const MENU_ITEMS = [
+  ...(CONFIG.ON_AIR_ONLY ? [{ action: 'yellow', color: 'yellow', labelKey: 'player.pip' }] as const : []),
   { action: 'red', color: 'red', labelKey: 'player.guide' },
   { action: 'green', color: 'green', labelKey: 'player.toggleFavorite' },
-  { action: 'yellow', color: 'yellow', labelKey: 'player.channelInfo' },
+  ...(CONFIG.ON_AIR_ONLY ? [] : [{ action: 'yellow', color: 'yellow', labelKey: 'player.channelInfo' }] as const),
   { action: 'blue', color: 'blue', labelKey: 'common.settings' },
 ] as const;
 
 const VOD_MENU_ITEMS = [
-  { action: 'yellow', color: 'yellow', labelKey: 'player.titleInfo' },
+  { action: 'yellow', color: 'yellow', labelKey: CONFIG.ON_AIR_ONLY ? 'player.pip' : 'player.titleInfo' },
   { action: 'blue', color: 'blue', labelKey: 'common.settings' },
 ] as const;
 

@@ -7,6 +7,7 @@ const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const PACKAGES = [
   ['assjs', 'MIT', 'LICENSE'],
   ['fflate', 'MIT', 'LICENSE'],
+  ['hls.js', 'Apache-2.0', 'LICENSE'],
   ['iso-639-1', 'MIT', 'LICENSE'],
   ['iso-639-2', 'MIT', 'license'],
   ['qrcode-generator', 'MIT', null],

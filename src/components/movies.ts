@@ -3,6 +3,7 @@ import type { PlaylistEntry, VodCategory, VodItem, VodInfo, ResumeKind, Watchlis
 import { html, raw, Safe } from '../utils/dom';
 import { morph } from '../utils/morph';
 import { runtimeMinutes } from '../utils/time';
+import { OnAirAccount } from '../services/onair-account';
 import { StorageService } from '../services/storage-service';
 import { loadVodCategories, loadVodInfo } from '../services/xtream-catalog';
 import { movieCategory } from '../services/category-source';
@@ -180,6 +181,7 @@ export class Movies extends CatalogView<VodCategory, VodItem> {
       containerExtension: vod.containerExtension || this.currentInfo?.containerExtension || '',
       addedAt: Date.now(),
     });
+    OnAirAccount.savedChanged(account, 'vod', vod.streamId);
     showToast(t(result === 'full' ? 'catalog.watchlistFull'
       : result === 'added' ? 'catalog.watchlistAdded' : 'catalog.watchlistRemoved'));
     this.renderDetail();

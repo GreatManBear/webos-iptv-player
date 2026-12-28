@@ -98,3 +98,54 @@ html:not(.keyboard-nav) .account-avatar:hover {
   height: 26px;
   display: block;
 }
+
+/* An account with profiles: whose profile is in use, and how to change it. */
+.account-avatar.account-profile {
+  display: flex;
+  align-items: center;
+  width: auto;
+  height: 68px;
+  padding: 0 24px 0 8px;
+  border-radius: 34px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  line-height: 1.2;
+  text-align: left;
+}
+
+.account-profile-avatar {
+  flex: 0 0 auto;
+  width: 52px;
+  height: 52px;
+  margin-right: 14px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 26px;
+  line-height: 52px;
+  text-align: center;
+}
+
+.account-profile-text {
+  display: block;
+  min-width: 0;
+}
+
+.account-profile-name,
+.account-profile-switch {
+  display: block;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-profile-name { font-size: 24px; }
+
+.account-profile-switch {
+  font-size: 18px;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+
+.account-avatar.account-profile.focused { background: var(--accent-dim); }
+.account-avatar.account-profile.focused .account-profile-switch { color: var(--text-primary); }

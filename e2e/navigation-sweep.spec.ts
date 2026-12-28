@@ -53,6 +53,11 @@ const KNOWN_FAILING: Known[] = [];
 // Surfaces no screen opens: a `todo` a screen should cover, or covered
 // `elsewhere`.
 const SWEEP_GAPS: Partial<Record<SurfaceId, Gap>> = {
+  'view.recent': { elsewhere: 'only in the On Air Hub build; e2e/onair.spec.ts covers it' },
+  'view.sports-live': { elsewhere: 'only in the On Air Hub build; e2e/onair.spec.ts covers it' },
+  'view.sports-replays': { elsewhere: 'only in the On Air Hub build; e2e/onair.spec.ts covers it' },
+  'prompt.profiles': { elsewhere: 'only in the On Air Hub build; e2e/onair.spec.ts covers it' },
+  'prompt.game-channels': { elsewhere: 'only in the On Air Hub build; e2e/onair.spec.ts covers it' },
   'tabbar:tabs': { elsewhere: 'every screen reaches it with Up, and e2e/tab-bar.spec.ts walks it' },
   'player.menu:phone': { elsewhere: 'needs a faked bundled service; e2e/phone-remote.spec.ts walks its one row and Back' },
 };

@@ -55,6 +55,11 @@ const KNOWN_FAILING: Record<string, string> = {};
 // Surfaces no family enters: a `todo` a family should cover, or covered
 // `elsewhere`.
 const FUZZ_GAPS: Partial<Record<SurfaceId, Gap>> = {
+  'view.recent': { elsewhere: 'only in the On Air Hub build; e2e/onair.spec.ts covers it' },
+  'view.sports-live': { elsewhere: 'only in the On Air Hub build; e2e/onair.spec.ts covers it' },
+  'view.sports-replays': { elsewhere: 'only in the On Air Hub build; e2e/onair.spec.ts covers it' },
+  'prompt.profiles': { elsewhere: 'only in the On Air Hub build; e2e/onair.spec.ts covers it' },
+  'prompt.game-channels': { elsewhere: 'only in the On Air Hub build; e2e/onair.spec.ts covers it' },
   'tabbar:tabs': { elsewhere: 'e2e/tab-bar.spec.ts walks it' },
   'player.menu:phone': { elsewhere: 'needs a faked bundled service; e2e/phone-remote.spec.ts walks its one row and Back' },
 };

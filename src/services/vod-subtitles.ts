@@ -3,6 +3,7 @@ import { parseSubtitleFile } from '../utils/srt';
 import { fetchText } from '../utils/fetch-helper';
 import { createLogger } from '../utils/logger';
 import { t } from '../i18n';
+import { loadPlaylistCues } from './hls-subtitles';
 import { WebVttCueTrack } from './webvtt-cue-track';
 import type { VttCue } from '../utils/webvtt';
 
@@ -33,6 +34,7 @@ export class VodSubtitles {
     lang: string;
     url: string;
     text?: string;
+    playlist?: boolean;
     cues?: VttCue[];
     loading?: Promise<VttCue[]>;
     progressive?: ProgressiveCueSource;
@@ -181,10 +183,9 @@ export class VodSubtitles {
       });
     }
     if (!entry.loading) {
-      entry.loading = (entry.text != null
-        ? Promise.resolve(entry.text)
-        : fetchText(entry.url))
-        .then(parseSubtitleFile)
+      entry.loading = (entry.playlist
+        ? loadPlaylistCues(entry.url)
+        : (entry.text != null ? Promise.resolve(entry.text) : fetchText(entry.url)).then(parseSubtitleFile))
         .then((cues) => {
           entry.cues = cues;
           entry.loading = undefined;
@@ -197,7 +198,7 @@ export class VodSubtitles {
     return entry.loading;
   }
 
-  /** Append a sidecar downloaded during playback and return its picker index. */
+  /** Append a sidecar that arrived during playback and return its picker index. */
   addOnline(video: HTMLVideoElement, sub: SidecarSubtitle): number {
     if (this.video !== video) {
       this.clear();
@@ -208,6 +209,7 @@ export class VodSubtitles {
       lang: sub.lang,
       url: sub.url,
       text: sub.text,
+      playlist: sub.playlist,
     });
     return this.entries.length - 1;
   }

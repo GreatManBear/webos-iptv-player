@@ -77,6 +77,9 @@ body.tabbar-docked #view-epg,
 body.tabbar-docked #view-movies,
 body.tabbar-docked #view-series,
 body.tabbar-docked #view-search,
+body.tabbar-docked #view-recent,
+body.tabbar-docked #view-sports-live,
+body.tabbar-docked #view-sports-replays,
 body.tabbar-docked #view-settings {
   top: 96px;
   height: 984px;

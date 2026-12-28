@@ -2167,6 +2167,43 @@ describe('PlayerTracks', () => {
       expect(tracks.getSubtitleTracks().map(item => item.label)).toEqual(['Track 1', 'l2']);
     });
 
+    it("lists the desktop library's subtitles of a title with the viewer's language first", () => {
+      vod = vodRequest({ url: 'http://host/movie/1.m3u8' });
+      channel = null;
+      const option = (index: number, lang: string) => ({
+        index, label: `Track ${index}`, name: `Track ${index}`, lang, isDefault: false, isForced: false, active: false,
+      });
+      trackInternals(tracks).pipeline = pipeline({
+        isMseActive: () => true,
+        mseSubtitleOptions: () => [option(0, 'l1'), option(1, 'en'), option(2, 'l2')],
+      });
+      expect(tracks.getSubtitleTracks().map(item => item.index)).toEqual([1, 0, 2]);
+    });
+
+    it("offers the subtitles of an HLS title's master, the viewer's language first, and restores a pick", () => {
+      const native = textTrack('disabled', '', '');
+      mkvVideo([native]);
+      const vodSubs = { attach: vi.fn(), addOnline: vi.fn(), show: vi.fn(), hide: vi.fn(), activeIndex: -1,
+        owns: () => false, setOffset: vi.fn(), sourceOf: () => -1, clear: vi.fn(), isProgressive: () => false, translationOf: () => -1 };
+      trackInternals(tracks).vodSubs = vodSubs;
+      const request = vodRequest({ url: 'http://host/movie/1.m3u8' });
+      vod = request;
+      channel = null;
+      vi.mocked(StorageService.getSubtitlePref).mockReturnValue({ off: false, name: 'Track 2', lang: 'en' });
+      onTestFinished(() => { vi.mocked(StorageService.getSubtitlePref).mockReturnValue(null); });
+      const listed = (id: string, name: string, lang: string) => ({ id, name, lang, url: `http://host/${id}.m3u8`, playlist: true });
+
+      tracks.attachVod(request);
+      tracks.applyManifest({
+        audio: [], subtitles: [], closedCaptions: [], variants: [], qualityTiers: [], masterUrl: '',
+        titleSubtitles: [listed('1', 'Track 1', 'l1'), listed('2', 'Track 2', 'en')],
+      });
+
+      expect(tracks.getSubtitleTracks().map(item => [item.index, item.label]))
+        .toEqual([[VOD_SUBTITLE_BASE, 'Track 2'], [VOD_SUBTITLE_BASE + 1, 'Track 1']]);
+      expect(vodSubs.show).toHaveBeenCalledWith(0);
+    });
+
     it('keeps native tracks and adds missing MKV tracks without duplicating a match', async () => {
       mkvVideo([textTrack('disabled', 'Track 1', 'l1'), textTrack('disabled', 'Native 2', 'l2')]);
       const request = vodRequest({ url: 'http://host/movie/1.mkv' });

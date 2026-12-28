@@ -7,3 +7,4 @@ const g = globalThis as Record<string, unknown>;
 g.__APP_ID__ = (JSON.parse(readFileSync('appinfo.json', 'utf8')) as { id: string }).id;
 g.__APP_VERSION__ = '0.0.0-test';
 g.__SERVICE_ID__ = (JSON.parse(readFileSync('bundled-service/src/services.json', 'utf8')) as { id: string }).id;
+g.__ON_AIR_ONLY__ = process.env.ON_AIR_ONLY !== '0';

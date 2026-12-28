@@ -12,6 +12,14 @@ export function avatarColor(name: string): string {
   return `hsl(${h % 360}, 55%, 45%)`;
 }
 
+// Profiles are often a single letter, whose colors above come out alike: these
+// go by the profile's number, far apart and calm on a dark screen.
+const PROFILE_COLORS = ['#2f6fd6', '#b3423f', '#2f8a57', '#8a4fc0', '#b8741f', '#1f8a94', '#a83f7a'];
+
+export function profileColor(number: number): string {
+  return PROFILE_COLORS[(Math.max(1, number) - 1) % PROFILE_COLORS.length];
+}
+
 // The initial shown in the circle. Latin letters uppercase; cased non-Latin
 // letters uppercase; uncased letter scripts (e.g. CJK) are kept as-is; empty or
 // ASCII digit/punctuation falls back to '#'.

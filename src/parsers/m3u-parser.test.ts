@@ -19,6 +19,15 @@ describe('parseM3U', () => {
     expect(result.channels[0].url).toBe('http://example.com/1.m3u8');
   });
 
+  it('uses the title when tvg-name only repeats the guide id', () => {
+    const m3u = [
+      '#EXTM3U',
+      '#EXTINF:-1 tvg-id="news.east.xx" tvg-name="news.east.xx",News (East)', 'http://example.com/1.m3u8',
+      '#EXTINF:-1 tvg-id="news.west.xx" tvg-name="news.west.xx",', 'http://example.com/2.m3u8',
+    ].join('\n');
+    expect(parseM3U(m3u).channels.map(c => c.name)).toEqual(['News (East)', 'news.west.xx']);
+  });
+
   it('extracts tvg attributes and group-title', () => {
     const m3u = [
       '#EXTM3U',

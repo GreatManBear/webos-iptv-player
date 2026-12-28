@@ -10,6 +10,11 @@ import { IdbSearchCacheReader } from './search-cache-reader';
 import { ScopedSearchIndex } from './scoped-search-index';
 import type { AppWorkerTasks } from './tasks';
 import { planTidy } from '../services/channel-tidy';
+import { installOnAirBridge } from '../services/onair-bridge';
+import { installListCatalog } from '../services/list-catalog';
+
+installOnAirBridge();
+installListCatalog();
 
 const cacheDb = new IdbSearchCacheReader(typeof indexedDB === 'undefined' ? undefined : indexedDB);
 const searchIndex = new SearchWorkerIndex(cacheDb);

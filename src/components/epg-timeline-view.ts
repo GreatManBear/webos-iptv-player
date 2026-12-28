@@ -1,7 +1,7 @@
 import { displayTzRevision, formatTime } from '../utils/time';
 import { html, inShownView, raw, type Safe } from '../utils/dom';
 import { morph } from '../utils/morph';
-import { CELL_GAP, CELLS_X, type Cell, type GuideTimeline, type TimelineRow } from './epg-timeline';
+import { SPAN_HALF_HOURS, CELL_GAP, CELLS_X, type Cell, type GuideTimeline, type TimelineRow } from './epg-timeline';
 import { BELL_PATH, REPLAY_PATH } from './icons';
 import { graphemeEnds } from '../utils/graphemes';
 import { lockBadge } from './parental-badge';
@@ -123,7 +123,7 @@ function template(): Templates {
   if (!templates) {
     const icon = (cls: string, path: string): Safe =>
       html`<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="${path}"></path></svg>`;
-    const slots = [0, 1, 2, 3, 4, 5].map(() => html`<i class="tl-ruler-tick"></i><span class="tl-ruler-label"> </span>`);
+    const slots = Array.from({ length: SPAN_HALF_HOURS }, () => html`<i class="tl-ruler-tick"></i><span class="tl-ruler-label"> </span>`);
     templates = {
       root: parse(html`<div class="tl-root"><i class="tl-column"></i><div class="tl-ruler"><span class="tl-ruler-day"> </span>${slots}<i class="tl-ruler-now"></i></div><div class="tl-viewport"><div class="tl-layer"><i class="tl-band"></i></div><i class="tl-now-line"></i></div></div>`),
       row: parse(html`<div class="tl-row"><span class="tl-num"> </span><div class="channel-logo-wrap" aria-hidden="true"> </div><span class="tl-name"> </span></div>`),

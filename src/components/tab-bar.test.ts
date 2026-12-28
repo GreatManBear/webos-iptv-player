@@ -32,6 +32,7 @@ beforeEach(() => {
   onLockNow = vi.fn<Handlers['onLockNow']>();
   bar = new TabBar({
     onSwitch, onEnter, onSearchQuery, onSearchLeave, onSearchClose, onSelectAccount, onAccountMenuOpen, onAccountMenuClose,
+    onSwitchProfile: vi.fn<Handlers['onSwitchProfile']>(),
     onLockNow,
   });
   bar.setSections(true); // Xtream by default
@@ -710,6 +711,7 @@ describe('TabBar account switcher', () => {
       document.body.innerHTML = '';
       bar = new TabBar({
         onSwitch, onEnter, onSearchQuery, onSearchLeave, onSearchClose, onSelectAccount, onAccountMenuOpen,
+        onSwitchProfile: vi.fn<Handlers['onSwitchProfile']>(),
         onAccountMenuClose, onLockNow,
       });
       bar.init();

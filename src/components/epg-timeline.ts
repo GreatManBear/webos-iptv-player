@@ -1,3 +1,4 @@
+import { CONFIG } from '../config';
 import type { Programme } from '../types';
 import { displayTzRevision, formatDayLabel, formatTime, startOfDisplayHalfHour } from '../utils/time';
 import { getLocale } from '../i18n';
@@ -5,7 +6,9 @@ import { getLocale } from '../i18n';
 const HALF_HOUR_MS = 30 * 60000;
 // Three hours on screen, paged by half hours, as broadcast guides do. A
 // programme starting within the last half hour turns the page.
-const SPAN_MS = 6 * HALF_HOUR_MS;
+// On Air Hub's guide shares the screen with a picture and shows two hours.
+export const SPAN_HALF_HOURS = CONFIG.ON_AIR_ONLY ? 4 : 6;
+const SPAN_MS = SPAN_HALF_HOURS * HALF_HOUR_MS;
 const TAIL_MS = HALF_HOUR_MS;
 const LOOKAROUND_MS = 24 * 3600000;
 export const CELLS_X = 480;

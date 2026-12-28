@@ -29,6 +29,7 @@ import {
   type ChannelHealthProgress,
 } from '../services/channel-health';
 import { createXtreamClient } from '../services/xtream-client';
+import { isOnAirUrl } from '../services/onair-bridge';
 import type { SettingsChanges } from '../services/setup-client';
 import { LlmService } from '../services/llm/llm-service';
 import { LlmError } from '../services/llm/client';
@@ -107,6 +108,8 @@ import {
 } from './icons';
 
 const log = createLogger('Settings');
+const ON_AIR_NAME = 'On Air Hub';
+const ON_AIR_URL = 'https://onairhub.io';
 // Frames the pane must hold still before a scroll counts as done.
 const CATEGORY_SCROLL_STABLE_FRAMES = 4;
 const CATEGORY_SCROLL_IDLE_FRAMES = 8;
@@ -248,7 +251,7 @@ function timeoutOptions(values: readonly number[]): { value: string; label: stri
 type SettingsCategory = 'general' | 'sources' | 'guide' | 'appearance'
   | 'playback' | 'subtitles' | 'ai' | 'data' | 'advanced';
 
-const SETTINGS_CATEGORIES: readonly {
+const ALL_SETTINGS_CATEGORIES: readonly {
   id: SettingsCategory;
   label: TextMessageKey;
   icon: Safe;
@@ -299,6 +302,9 @@ const SETTINGS_CATEGORIES: readonly {
     icon: raw(DATABASE_ICON),
   },
 ];
+
+// The AI helpers need a server of one's own.
+const SETTINGS_CATEGORIES = ALL_SETTINGS_CATEGORIES.filter(({ id }) => id !== 'ai' || !CONFIG.ON_AIR_ONLY);
 
 const AI_CONTEXT_SIZES = [2048, 4096, 8192, 16000, 32000, 128000];
 const AI_REQUEST_LIMITS = [0, 100, 500, 1000, 5000];
@@ -466,9 +472,18 @@ export function liveCategoriesButtonContent(
     ? html`<em class="xtream-live-categories-new">${tp('liveCategories.newBadge', fresh)}</em>` : ''}`;
 }
 
+/** The fields only another provider's account needs: fixed for On Air Hub. */
+function onAirFixedFields(pl: Partial<PlaylistEntry>): Safe {
+  return html`
+        <input type="hidden" class="xtream-name" value="${pl.name || ON_AIR_NAME}">
+        <input type="hidden" class="xtream-url" value="${pl.url || ON_AIR_URL}">
+        <div class="xtream-output" style="display:none"><span class="dropdown" data-value="m3u8"></span></div>`;
+}
+
 /** One editable Xtream account: its fields grouped in a card
  *  keyed by the entry's stable id. Untrusted values interpolate through `html`. */
 function xtreamCard(pl: Partial<PlaylistEntry>) {
+  const onAir = CONFIG.ON_AIR_ONLY && (!pl.url || isOnAirUrl(`${pl.url}/`));
   const liveOutput = normalizeXtreamLiveOutputPreference(pl.xtream?.liveOutput);
   const enabled = pl.enabled !== false;
   const key = `xtream:${pl.id || ''}`;
@@ -476,6 +491,7 @@ function xtreamCard(pl: Partial<PlaylistEntry>) {
     <div class="xtream-card ${enabled ? '' : 'source-disabled'}"
          data-key="${key}" data-id="${pl.id || ''}" data-source-entry>
       <div class="xtream-fields">
+        ${onAir ? onAirFixedFields(pl) : html`
         <div class="settings-field">
           <label>${t('settings.label')}</label>
           <input type="text" class="settings-input xtream-name" data-focusable data-key="${key}:name"
@@ -485,7 +501,7 @@ function xtreamCard(pl: Partial<PlaylistEntry>) {
           <label>${t('settings.serverUrl')}</label>
           <input type="url" class="settings-input xtream-url" data-focusable data-key="${key}:url"
                  aria-label="${t('settings.serverUrl')}" placeholder="http://host:port" value="${pl.url || ''}">
-        </div>
+        </div>`}
         <div class="settings-field">
           <label>${t('settings.username')}</label>
           <input type="text" class="settings-input xtream-username" data-focusable data-key="${key}:username"
@@ -496,6 +512,7 @@ function xtreamCard(pl: Partial<PlaylistEntry>) {
           <input type="password" class="settings-input xtream-password" data-focusable data-key="${key}:password"
                  aria-label="${t('settings.password')}" placeholder="password" value="${pl.xtream?.password || ''}">
         </div>
+        ${onAir ? '' : html`
         <div class="settings-field xtream-output">
           <label>${t('settings.streamFormat')}</label>
           ${dropdown(`xtream-output-${pl.id || ''}`, [
@@ -503,7 +520,7 @@ function xtreamCard(pl: Partial<PlaylistEntry>) {
             { value: 'm3u8', label: t('settings.streamFormatHls') },
             { value: 'auto', label: t('settings.streamFormatAuto') },
           ], liveOutput)}
-        </div>
+        </div>`}
       </div>
       <div class="xtream-card-foot">
         ${sourceToggle(enabled, `${key}:toggle`)}
@@ -1006,21 +1023,24 @@ export class Settings {
 
             <div class="settings-category" id="settings-sources" data-settings-category="sources">
               <div class="settings-section">
-                <h3 class="settings-section-title">${t('settings.xtreamAccount')}</h3>
+                <h3 class="settings-section-title">${CONFIG.ON_AIR_ONLY ? ON_AIR_NAME : t('settings.xtreamAccount')}</h3>
                 <div class="xtream-entries" id="xtream-entries">
                   ${accounts.length
                     ? html`${accounts.map((pl) => xtreamCard(pl))}`
-                    : emptyHint('xtream-empty', t('settings.noXtream'))}
+                    : emptyHint('xtream-empty', t(CONFIG.ON_AIR_ONLY ? 'settings.onAirSignedOut' : 'settings.noXtream'))}
                 </div>
-                <button class="btn btn-primary" data-focusable data-key="add-xtream" id="add-xtream">${t('settings.addXtream')}</button>
+                <button class="btn btn-primary" data-focusable data-key="add-xtream" id="add-xtream">${
+                  t(CONFIG.ON_AIR_ONLY ? 'settings.onAirSignIn' : 'settings.addXtream')}</button>
+                ${CONFIG.ON_AIR_ONLY ? '' : html`
                 <div class="settings-item-hint">
                   <strong>${t('settings.streamFormat')}:</strong> ${t('settings.streamFormatHint')}
-                </div>
+                </div>`}
                 <div class="settings-item-hint">
                   <strong>${t('liveCategories.title')}:</strong> ${t('liveCategories.settingsHint')}
                 </div>
               </div>
 
+              ${CONFIG.ON_AIR_ONLY && !playlists.length ? '' : html`
               <div class="settings-section">
                 <h3 class="settings-section-title">${t('settings.playlists')}</h3>
                 <div class="playlist-entries" id="playlist-entries">
@@ -1029,8 +1049,9 @@ export class Settings {
                     : emptyHint('playlist-empty', t('settings.noPlaylists'))}
                 </div>
                 <button class="btn btn-primary" data-focusable data-key="add-playlist" id="add-playlist">${t('settings.addPlaylist')}</button>
-              </div>
+              </div>`}
 
+              ${CONFIG.ON_AIR_ONLY && !uploads.length ? '' : html`
               <div class="settings-section">
                 <h3 class="settings-section-title">${t('settings.uploadPlaylist')}</h3>
                 <div class="source-box upload-box-list">
@@ -1040,7 +1061,7 @@ export class Settings {
                       : emptyHint('upload-empty', t('settings.noUploads'))}
                   </div>
                 </div>
-              </div>
+              </div>`}
 
               <div class="settings-section" id="channel-customization-settings">
                 <h3 class="settings-section-title">${t('settings.channels')}</h3>
@@ -1068,6 +1089,7 @@ export class Settings {
             <div class="settings-category" id="settings-guide" data-settings-category="guide">
               <div class="settings-section">
                 <h3 class="settings-section-title">${t('settings.epg')}</h3>
+                ${CONFIG.ON_AIR_ONLY && !manualEpgSources.length ? '' : html`
                 <div class="settings-item">
                   <div class="settings-item-title">${t('settings.manualEpgSources')}</div>
                   <div class="manual-epg-sources">
@@ -1085,12 +1107,12 @@ export class Settings {
                     <span class="btn-add-icon" aria-hidden="true">+</span>${t('settings.addEpgSource')}
                   </button>
                   <div class="settings-item-hint">${t('settings.xmltvUrlsHint')}</div>
-                </div>
-                <div class="settings-item">
+                </div>`}
+                ${CONFIG.ON_AIR_ONLY ? '' : html`<div class="settings-item">
                   <div class="settings-item-title">${t('settings.guideLayout')}</div>
                   ${toggleGroup('guide-layout', [{ value: 'schedule', label: t('settings.guideLayoutSchedule') }, { value: 'timeline', label: t('settings.guideLayoutTimeline') }], guideLayout)}
                   <div class="settings-item-hint">${t('settings.guideLayoutHint')}</div>
-                </div>
+                </div>`}
                 <div class="settings-item">
                   <div class="settings-item-title">${t('settings.timeZone')}</div>
                   ${toggleGroup('tz-mode', [{ value: 'device', label: t('settings.device') }, { value: 'feed', label: t('settings.feed') }], feedTime ? 'feed' : 'device')}
@@ -1216,6 +1238,7 @@ export class Settings {
               </div>
             </div>
 
+            ${CONFIG.ON_AIR_ONLY ? '' : html`
             <div class="settings-category" id="settings-ai" data-settings-category="ai">
               <div class="settings-section">
                 <h3 class="settings-section-title">${t('settings.ai')}</h3>
@@ -1285,6 +1308,7 @@ export class Settings {
                 </div>
               </div>
             </div>
+            `}
 
             <div class="settings-category" id="settings-advanced"
                  data-settings-category="advanced">
@@ -3034,7 +3058,7 @@ export class Settings {
     // Remove the card the clicked button sits in (closest), independent of order.
     removeBtn.closest('.xtream-card')?.remove();
     if (entries.querySelectorAll('.xtream-card').length === 0) {
-      appendRendered(entries, emptyHint('xtream-empty', t('settings.noXtream')));
+      appendRendered(entries, emptyHint('xtream-empty', t(CONFIG.ON_AIR_ONLY ? 'settings.onAirSignedOut' : 'settings.noXtream')));
     }
     this.refreshManualEpgScopes();
     this.nav.focusFirst();

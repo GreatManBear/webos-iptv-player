@@ -5,6 +5,7 @@ import { alternateChannelKeys, channelKey, groupDisplayLabel } from '../utils/ch
 import { toggleChannelFavorite } from '../services/channel-favorites';
 import { PlaylistService } from '../services/playlist-service';
 import { ChannelCustomizationService, groupKeyOf } from '../services/channel-customization';
+import { OnAirAccount } from '../services/onair-account';
 import { StorageService } from '../services/storage-service';
 import { EpgService } from '../services/epg-service';
 import type {
@@ -533,6 +534,7 @@ export class ChannelListEditor {
     const channel = PlaylistService.getByIndex(parseInt(focused.dataset.channelIndex, 10));
     if (!channel) return;
     toggleChannelFavorite(channel);
+    OnAirAccount.favoriteChanged(channel);
     this.favoriteSelection?.delete(channelKey(channel));
     this.options.render();
   }

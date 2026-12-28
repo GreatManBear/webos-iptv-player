@@ -1,8 +1,9 @@
 import type { Action, PlaylistEntry } from '../types';
 import { html, raw } from '../utils/dom';
 import { morph } from '../utils/morph';
-import { avatarColor, firstLetter } from '../utils/avatar';
+import { avatarColor, firstLetter, profileColor } from '../utils/avatar';
 import { t } from '../i18n';
+import { loadProfilePhotos, profilePhoto } from './profile-photo';
 import { CHECK_ICON } from './icons';
 import { Focus, Tier, type FocusScope, type Via } from '../navigation/focus-scope';
 import type { ScopeId } from '../navigation/scope-ids';
@@ -12,8 +13,16 @@ export type AccountMenuOpenMode = 'key' | 'pointer';
 // `host` is a close the owning component asked for (hidden, color key).
 export type AccountMenuCloseReason = 'key' | 'toggle' | 'outside' | 'choose' | 'host';
 
+export interface ShownProfile {
+  number: number;
+  name: string;
+  photo?: string;
+}
+
 interface AccountSwitcherHandlers {
   onSelect: (accountId: string) => void;
+  // The account's service has profiles: the button opens them, not the menu.
+  onProfile?: () => void;
   onMenuOpen?: (mode: AccountMenuOpenMode) => void;
   // `hit` is the element under an `outside` click or an avatar `toggle`.
   onMenuClose?: (reason: AccountMenuCloseReason, hit?: Element) => void;
@@ -35,6 +44,8 @@ export class AccountSwitcher {
   private handlers: AccountSwitcherHandlers;
   private accounts: PlaylistEntry[] = [];
   private selectedId = '';
+  // The profile shown in the avatar's place, unnamed while it is not known.
+  private profile: ShownProfile | null = null;
   private open = false;
   private menuIndex = 0;
   private readonly scope: FocusScope | null;
@@ -65,8 +76,21 @@ export class AccountSwitcher {
     this.render();
   }
 
+  setProfile(profile: ShownProfile | null): void {
+    if (this.profile?.number === profile?.number && this.profile?.name === profile?.name
+      && this.profile?.photo === profile?.photo) return;
+    this.profile = profile;
+    loadProfilePhotos([profile?.photo], () => { this.render(); });
+    if (profile) this.closeMenu('host');
+    this.render();
+  }
+
   openMenu(mode: AccountMenuOpenMode = 'key'): void {
     if (!this.shown) return;
+    if (this.profile) {
+      this.handlers.onProfile?.();
+      return;
+    }
     this.open = true;
     this.menuIndex = this.currentIndex();
     this.render();
@@ -171,6 +195,19 @@ export class AccountSwitcher {
 
   private render(): void {
     if (!this.shown) { morph(this.slot, html``); return; }
+    if (this.profile) {
+      const { name, number, photo } = this.profile;
+      morph(this.slot, html`
+        <button class="account-avatar account-profile" data-key="account-avatar" aria-label="${t('profiles.switch')}">
+          <span class="account-profile-avatar" style="background:${name ? profileColor(number) : 'transparent'}">${name ? firstLetter(name) : ''}${profilePhoto(photo)}</span>
+          <span class="account-profile-text">
+            <span class="account-profile-name">${name}</span>
+            <span class="account-profile-switch">${t('profiles.switch')}</span>
+          </span>
+        </button>
+      `);
+      return;
+    }
     const active = this.accounts.find((a) => a.id === this.selectedId) ?? this.accounts[0];
     // A scope paints the ring itself.
     const painted = !this.scope;

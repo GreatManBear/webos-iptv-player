@@ -2,8 +2,8 @@ import type { Action, PlaylistEntry } from '../types';
 import { html, raw } from '../utils/dom';
 import { morph } from '../utils/morph';
 import { CONFIG } from '../config';
-import { SEARCH_ICON, UNLOCK_ICON } from './icons';
-import { AccountSwitcher, type AccountMenuCloseReason } from './account-switcher';
+import { GEAR_ICON, SEARCH_ICON, UNLOCK_ICON } from './icons';
+import { AccountSwitcher, type AccountMenuCloseReason, type ShownProfile } from './account-switcher';
 
 // `outside` is narrowed to a click on focusable content, which takes input and
 // releases the bar's focus; `bar` is a click on the bar outside the avatar
@@ -19,6 +19,8 @@ export const SEARCH_INPUT_MAX_WIDTH = 600;
 const SEARCH_INPUT_GAP = 14;
 // A little past the box's 260 ms width transition, in case transitionend never fires.
 const SEARCH_EXPAND_FALLBACK_MS = 320;
+// On Air Hub's sections show once the keys rest on their tab.
+const SWITCH_SETTLE_MS = 300;
 
 const log = createLogger('TabBar');
 
@@ -31,6 +33,9 @@ export const SECTIONS = [
   { id: 'epg', labelKey: 'nav.epg', view: 'epg', xtreamOnly: false },
   { id: 'movies', labelKey: 'nav.movies', view: 'movies', xtreamOnly: true },
   { id: 'series', labelKey: 'nav.series', view: 'series', xtreamOnly: true },
+  { id: 'sports-replays', labelKey: 'nav.sportsReplays', view: 'sports-replays', xtreamOnly: true },
+  { id: 'sports-live', labelKey: 'nav.sportsLive', view: 'sports-live', xtreamOnly: true },
+  { id: 'recent', labelKey: 'nav.recent', view: 'recent', xtreamOnly: true },
   { id: 'settings', labelKey: 'nav.settings', view: 'settings', xtreamOnly: false },
   { id: 'search', labelKey: 'nav.search', view: 'search', xtreamOnly: false },
 ] as const;
@@ -38,10 +43,22 @@ export const SECTIONS = [
 export type Section = typeof SECTIONS[number]['id'];
 type SectionDef = typeof SECTIONS[number];
 
+// On Air Hub's own order: the catalogs first, then search and Settings as
+// icons beside the profile.
+const ON_AIR_ORDER: readonly Section[] = ['movies', 'series', 'sports-live', 'sports-replays', 'live', 'epg', 'recent', 'search', 'settings'];
+
+export function sectionLabel(section: Section): string {
+  if (CONFIG.ON_AIR_ONLY && section === 'live') return t('nav.liveTv');
+  if (CONFIG.ON_AIR_ONLY && section === 'series') return t('nav.tvShows');
+  return t(SECTIONS.find((s) => s.id === section)!.labelKey);
+}
+
 // Xtream accounts get the full set; M3U-only accounts have no VOD/series catalog,
 // so they see Live, Guide, Settings and Search only.
-const FULL_SECTIONS: readonly SectionDef[] = SECTIONS;
-const LITE_SECTIONS: readonly SectionDef[] = SECTIONS.filter((s) => !s.xtreamOnly);
+const FULL_SECTIONS: readonly SectionDef[] = CONFIG.ON_AIR_ONLY
+  ? ON_AIR_ORDER.map((id) => SECTIONS.find((s) => s.id === id)!)
+  : SECTIONS.filter((s) => s.id !== 'sports-live' && s.id !== 'sports-replays' && s.id !== 'recent');
+const LITE_SECTIONS: readonly SectionDef[] = FULL_SECTIONS.filter((s) => !s.xtreamOnly);
 
 // The bar turns transparent while the shown catalog layer has art that
 // reaches up under it.
@@ -74,6 +91,8 @@ interface TabBarHandlers {
   onSearchClose: () => void;
   // A different Xtream account was chosen in the avatar dropdown.
   onSelectAccount: (accountId: string) => void;
+  // The profile button was chosen.
+  onSwitchProfile: () => void;
   // The avatar dropdown opened; overlays above the tab bar must give way.
   onAccountMenuOpen: () => void;
   // The avatar dropdown closed (picked, dismissed, or toggled).
@@ -97,6 +116,7 @@ export class TabBar {
   private _focused = false; // holds input focus (ring + key capture)
   private active: Section = 'live';
   private focusIndex = 0;
+  private switchTimer: number | null = null;
   private searchExpanded = false;
   private expandGeneration = 0;
   private expandStartedAt = 0;
@@ -104,6 +124,7 @@ export class TabBar {
   private switcher: AccountSwitcher | null = null;
   private accounts: PlaylistEntry[] = [];
   private selectedAccountId = '';
+  private profile: ShownProfile | null = null;
   private lockShown = false;
   // Playlist load progress, 0..1; null when no load is under way.
   private loadFraction: number | null = null;
@@ -187,6 +208,12 @@ export class TabBar {
     }
     this.switcher?.setAccounts(accounts, selectedId);
     if (this._shown) this.render();
+  }
+
+  /** Names the account's profile in the corner; null shows the account instead. */
+  setProfile(profile: ShownProfile | null): void {
+    this.profile = profile;
+    this.switcher?.setProfile(profile);
   }
 
   // A playlist still arriving shows its progress along the bar's lower edge.
@@ -282,7 +309,9 @@ export class TabBar {
   // `_focused` makes handleKey route later input into the bar and swallow it.
   blur(): void {
     this.el?.querySelector<HTMLInputElement>('.tab-bar-search-input')?.blur();
-    if (this._focused) this.dropFocus();
+    if (!this._focused) return;
+    this.cancelSwitch();
+    this.dropFocus();
   }
 
   init(): void {
@@ -412,6 +441,7 @@ export class TabBar {
   }
 
   private enterActive(chosen = false): void {
+    this.cancelSwitch();
     this.dropFocus();
     if (chosen) this.handlers.onEnter(this.active, 'key', true);
     else this.handlers.onEnter(this.active, 'key');
@@ -432,7 +462,20 @@ export class TabBar {
     }
     this.active = this.sections[this.focusIndex].id;
     this.render();
-    this.handlers.onSwitch(this.active);
+    if (!CONFIG.ON_AIR_ONLY) {
+      this.handlers.onSwitch(this.active);
+      return;
+    }
+    this.cancelSwitch();
+    this.switchTimer = window.setTimeout(() => {
+      this.switchTimer = null;
+      this.handlers.onSwitch(this.active);
+    }, SWITCH_SETTLE_MS);
+  }
+
+  private cancelSwitch(): void {
+    if (this.switchTimer !== null) clearTimeout(this.switchTimer);
+    this.switchTimer = null;
   }
 
   // Expand the inline search box: slide it out from the magnifier toward
@@ -505,14 +548,15 @@ export class TabBar {
     this.handlers.onSearchClose();
   }
 
-  // Slide the input out from the magnifier toward the Settings tab.
+  // Slide the input out from the magnifier toward the last text tab.
   private setSearchWidth(input: HTMLInputElement): void {
     const icon = this.el?.querySelector<HTMLElement>('.tab-bar-search .search-icon');
-    const settings = this.el?.querySelector<HTMLElement>('.tab-bar-item[data-section="settings"]');
     if (!icon) return;
+    const tabs = this.el!.querySelectorAll<HTMLElement>('.tab-bar-item[data-section]:not(.search-icon)');
+    const last = tabs.length ? tabs[tabs.length - 1] : null;
     const iconLeft = icon.getBoundingClientRect().left;
-    const settingsRight = settings ? settings.getBoundingClientRect().right : (this.el!.getBoundingClientRect().left + 96);
-    const gap = Math.max(160, Math.round(iconLeft - settingsRight - 24));
+    const tabsRight = last ? last.getBoundingClientRect().right : (this.el!.getBoundingClientRect().left + 96);
+    const gap = Math.max(160, Math.round(iconLeft - tabsRight - 24));
     input.style.width = `${Math.min(SEARCH_INPUT_MAX_WIDTH, gap)}px`;
   }
 
@@ -536,15 +580,19 @@ export class TabBar {
     if (!this.el) return;
     morph(this.el, html`
       <div class="tab-bar-inner" data-nav-container>
-        <span class="tab-bar-title">${CONFIG.APP_NAME}</span>
-        ${this.sections.filter((s) => s.id !== 'search').map((s) => {
+        ${CONFIG.ON_AIR_ONLY ? '' : html`<span class="tab-bar-title">${CONFIG.APP_NAME}</span>`}
+        ${this.sections.filter((s) => s.id !== 'search' && !(CONFIG.ON_AIR_ONLY && s.id === 'settings')).map((s) => {
           const activeCls = s.id === this.active ? 'active' : '';
           return html`
           <button class="tab-bar-item ${activeCls}"
-                  data-key="${s.id}" data-section="${s.id}" aria-label="${t(s.labelKey)}">${t(s.labelKey)}</button>
+                  data-key="${s.id}" data-section="${s.id}" aria-label="${sectionLabel(s.id)}">${sectionLabel(s.id)}</button>
         `;
         })}
         <div class="tab-bar-search ${this.searchExpanded ? 'expanded' : ''}" data-key="search-slot" data-morph-preserve></div>
+        ${CONFIG.ON_AIR_ONLY ? html`
+          <button class="tab-bar-item search-icon ${this.active === 'settings' ? 'active' : ''}"
+                  data-key="settings" data-section="settings" aria-label="${sectionLabel('settings')}">${raw(GEAR_ICON)}</button>
+        ` : ''}
         ${this.lockShown ? html`
           <button class="tab-bar-item tab-bar-lock"
                   data-key="lock-now" data-lock-now>${raw(UNLOCK_ICON)}<span>${t('parental.lockNow')}</span></button>
@@ -645,6 +693,7 @@ export class TabBar {
     if (!this.switcher) {
       this.switcher = new AccountSwitcher(slot, {
         onSelect: (id) => this.handlers.onSelectAccount(id),
+        onProfile: () => this.handlers.onSwitchProfile(),
         onMenuOpen: (mode) => {
           log.debug('Account menu opened', 'event=account.menu.opened', `mode=${mode}`);
           // A pointer click opens the menu without routing through the bar:
@@ -673,5 +722,6 @@ export class TabBar {
       this.switcher.init();
     }
     this.switcher.setAccounts(this.accounts, this.selectedAccountId);
+    this.switcher.setProfile(this.profile);
   }
 }

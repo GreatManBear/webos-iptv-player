@@ -8,7 +8,7 @@ export interface ThemeMeta {
   isLight: boolean;
 }
 
-export const DEFAULT_THEME = 'midnight';
+export const DEFAULT_THEME = __ON_AIR_ONLY__ ? 'oled-blue' : 'midnight';
 
 // Display order in the picker.
 export const THEMES: ThemeMeta[] = [
@@ -29,6 +29,7 @@ export const THEMES: ThemeMeta[] = [
   { id: 'cobalt-slate', name: 'Cobalt Slate', isLight: false },
   { id: 'oled-pink', name: 'OLED Pink', isLight: false },
   { id: 'oled-cyan', name: 'OLED Cyan', isLight: false },
+  ...(__ON_AIR_ONLY__ ? [{ id: 'oled-blue', name: 'OLED Blue Cards', isLight: false }] : []),
 ];
 
 export function isValidTheme(id: string | null | undefined): id is string {

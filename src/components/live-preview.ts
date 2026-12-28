@@ -45,6 +45,8 @@ export interface LivePreviewOptions {
     scope?: ChannelScope | null,
   ) => void;
   blurTabBar: () => void;
+  // Another preview holds the player while this view shows.
+  previewsElsewhere?: (view: PreviewHostView) => boolean;
   expansionBlocked: () => boolean;
   isFavorite: (channel: Channel) => boolean;
   toggleFavorite: (channel: Channel) => void;
@@ -124,7 +126,8 @@ export class LivePreview {
 
   beforeViewChange(view: PreviewHostView): void {
     const { player } = this.options;
-    if (view !== 'channels' && view !== 'player' && player.isInLivePreview()) player.stop();
+    if (view !== 'channels' && view !== 'player' && !this.options.previewsElsewhere?.(view)
+        && player.isInLivePreview()) player.stop();
     if (view === 'player') player.exitLivePreview();
   }
 
@@ -227,6 +230,7 @@ export class LivePreview {
     const { player } = this.options;
     if (!player.isInLivePreview()) return true;
     const state = player.getLivePlaybackSnapshot();
+    if (this.options.previewsElsewhere?.(this.options.getCurrentView())) return true;
     if (!StorageService.getLivePreview()) return false;
     if (state && !this.isChannelAvailable(state.channel)) {
       showToast(t('preview.sourceUnavailable'));
@@ -238,6 +242,11 @@ export class LivePreview {
   refresh(): void {
     const { channelView, player } = this.options;
     const currentView = this.options.getCurrentView();
+    if (this.options.previewsElsewhere?.(currentView)) {
+      if (this.isShowing) this.applyState(null);
+      channelView.classList.remove('has-live-preview');
+      return;
+    }
     const state = player.getLivePlaybackSnapshot();
     if (state?.channel !== this.retainedUpload) this.retainedUpload = null;
     if (state && player.isInLivePreview() && !StorageService.getLivePreview()) {

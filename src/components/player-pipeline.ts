@@ -1,5 +1,8 @@
-import type { AudioOption, HeaderPlayback, ManifestAudio, ManifestClosedCaption, ManifestSubtitle, SubtitleOption } from '../types';
+import type { AudioOption, HeaderPlayback, ManifestAudio, ManifestClosedCaption, ManifestSubtitle, SidecarSubtitle, SubtitleOption } from '../types';
 import { CONFIG } from '../config';
+import { listStreamUrl } from '../services/list-catalog';
+import { loadTitleHls, titleHlsConfig } from '../services/title-hls';
+import { isOnAirUrl, resolveOnAirStream } from '../services/onair-bridge';
 import { getCachedStreamMime, setCachedStreamMime } from '../services/idb-cache';
 import { parseMpd, type MpdManifest } from '../parsers/mpd-manifest';
 import {
@@ -41,6 +44,7 @@ import {
 import { LunaMediaElement, type LunaFallbackReason } from './luna-media-element';
 import { NativeAudioInfo } from './native-audio-info';
 import { parseClosedCaptions, parseSubtitleRenditions } from '../utils/subtitle-tracks';
+import { titleSubtitles } from '../services/hls-subtitles';
 import { parseVariants, type StreamVariant } from '../utils/stream-info';
 import { mediaOptionSourceType } from '../utils/webos-media-option';
 import { bpsOption, needsTiers, qualityTiers, type BpsOption, type QualityRule, type QualityTier } from '../utils/video-quality';
@@ -240,12 +244,16 @@ export interface PipelineManifest {
   masterUrl: string;
   /** The master or MPD at masterUrl, when only the bundled service could read it. */
   masterText?: string;
+  /** The subtitles listed in a directly played title's master. */
+  titleSubtitles?: SidecarSubtitle[];
 }
 
 export interface PipelineLoadOptions {
   direct?: boolean;
   /** Every HTTP header the channel declares (see channelHttpHeaders). */
   headers?: Record<string, string>;
+  /** Where a directly played title starts. */
+  startSeconds?: number;
   /** A recovery reload of the same play, which keeps its Luna fallbacks. */
   reload?: boolean;
   /** The channel's account allows one connection at a time. */
@@ -583,7 +591,22 @@ export class PlayerPipeline {
           label, `owner=(${teardown.label})`, `elapsedMs=${Date.now() - queuedAt}`);
       }
       this.msePending = false;
-      this.startChain(url, extras, token, opts);
+      if (isOnAirUrl(url)) {
+        // The provider signs a new link for each playback.
+        void resolveOnAirStream(url).then((signed) => {
+          if (!isCurrent()) return;
+          this.chain = this.planChain(signed, extras, token, opts);
+          this.startChain(signed, extras, token, opts);
+        }, () => {
+          log.warn('Stream link request failed', 'event=playback.onair.resolve_failed', label);
+          // An unplayable source reports through the normal error path.
+          if (isCurrent()) this.startChain(url, extras, token, opts);
+        });
+        return;
+      }
+      const direct = listStreamUrl(url);
+      if (direct !== url) this.chain = this.planChain(direct, extras, token, opts);
+      this.startChain(direct, extras, token, opts);
     };
     if (teardown) {
       this.msePending = true;
@@ -618,6 +641,11 @@ export class PlayerPipeline {
     const isFlvUrl = urlMime === 'video/x-flv';
     const isHlsUrl = urlMime === 'application/vnd.apple.mpegurl';
     const isDashUrl = urlMime === 'application/dash+xml';
+
+    if (CONFIG.ON_AIR_ONLY && opts?.direct && isHlsUrl) {
+      this.loadTitle(url, token, opts.startSeconds ?? 0);
+      return;
+    }
 
     // webOS: the TV's hardware HLS/TS decoders beat MSE libraries, so play
     // natively. Explicit extensions and previously verified routes avoid a
@@ -1790,7 +1818,7 @@ export class PlayerPipeline {
   // A Video quality that limits the variants reads them before the TV loads
   // the stream, which takes mediaOption only at load.
   // A title played directly (vod) keeps its sniffed type and its sidecar
-  // subtitles: its master only names the variants. Known tiers (a Luna
+  // subtitles: its master names the variants and further subtitles. Known tiers (a Luna
   // fallback's) skip the read and its diag event.
   private playNativeHls(
     url: string, mime: string, token: number, known?: QualityTier[] | null, vod = false,
@@ -2031,13 +2059,30 @@ export class PlayerPipeline {
     });
   }
 
+  private loadTitle(url: string, token: number, startSeconds: number): void {
+    this.msePending = true;
+    log.info('Selected hls.js playback', 'event=playback.path.hls',
+      this.callbacks.playbackLabel(token), 'reason=title');
+    loadTitleHls().then((Hls) => {
+      if (token !== this.loadToken) return;
+      this.msePending = false;
+      this.loadWithHls(url, null, token, Hls, titleHlsConfig(Hls, startSeconds));
+    }, () => {
+      if (token !== this.loadToken) return;
+      this.msePending = false;
+      if (isWebOS()) this.playNativeHls(url, 'application/vnd.apple.mpegurl', token, undefined, true);
+      else this.playNative(url, '');
+    });
+  }
+
   private loadWithHls(
     url: string,
     extras: Record<string, string> | null,
     loadToken: number,
+    Hls = win.__Hls as HlsType | undefined,
+    title: Record<string, unknown> | null = null,
   ): void {
     if (!this.videoEl) return;
-    const Hls = win.__Hls as HlsType | undefined;
     try {
       if (!Hls?.isSupported()) {
         log.warn('hls.js unsupported; using direct playback',
@@ -2056,12 +2101,14 @@ export class PlayerPipeline {
       const loaders = getLenientLoaders(Hls);
       hlsConfig.pLoader = loaders.pLoader;
       hlsConfig.fLoader = loaders.fLoader;
+      if (title) Object.assign(hlsConfig, title);
       if (extras?.['http-user-agent']) {
         hlsConfig.xhrSetup = (xhr: XMLHttpRequest) => {
           xhr.setRequestHeader('User-Agent', extras['http-user-agent']);
         };
       }
       this.hlsRecoveries = 0;
+      let mediaErrors = 0;
       const rule = this.callbacks.qualityRule();
       // A Video quality picks hls.js levels before it loads any.
       if (rule.kind !== 'auto') hlsConfig.autoStartLoad = false;
@@ -2115,6 +2162,8 @@ export class PlayerPipeline {
           log.info('Recovering hls.js after a fatal media error',
             'event=playback.hls.recover.media',
             this.callbacks.playbackLabel(loadToken), n);
+          // One failure can be a bad segment; a second one is the HEVC picture.
+          if (title && ++mediaErrors > 1) this.dropHevcLevels(hls, loadToken);
           this.hls?.recoverMediaError();
         } else {
           this.callbacks.onError();
@@ -2126,6 +2175,20 @@ export class PlayerPipeline {
       this.videoEl.src = url;
       this.videoEl.play().catch(() => {});
     }
+  }
+
+  // A title whose HEVC picture fails still has its H.264 one.
+  private dropHevcLevels(hls: InstanceType<HlsType>, loadToken: number): void {
+    const hevc = (codec: string | undefined): boolean => /^(?:hvc1|hev1|dvh1|dvhe)/.test(codec ?? '');
+    if (!hls.levels.some(level => !hevc(level.videoCodec))) return;
+    let dropped = 0;
+    for (let i = hls.levels.length - 1; i >= 0; i--) {
+      if (!hevc(hls.levels[i].videoCodec)) continue;
+      hls.removeLevel(i);
+      dropped++;
+    }
+    if (dropped) log.warn('HEVC levels dropped after a media error', 'event=playback.hls.hevc_dropped',
+      this.callbacks.playbackLabel(loadToken), `levels=${String(dropped)}`);
   }
 
   /**
@@ -2384,7 +2447,7 @@ export class PlayerPipeline {
     lunaHeaders?: Record<string, string>,
     // A load waits on this read, so the service gets the short budget DASH has.
     holding = false,
-    // Only the variants: a directly played title keeps its own tracks.
+    // Only the variants and subtitles: a directly played title keeps its own audio tracks.
     tiersOnly = false,
   ): Promise<MpdManifest | null> {
     const dash = format === 'dash';
@@ -2442,6 +2505,7 @@ export class PlayerPipeline {
         this.callbacks.onManifest({
           audio: [], subtitles: [], closedCaptions: [], variants: [],
           qualityTiers: qualityTiers(parseVariants(text)), masterUrl: '',
+          titleSubtitles: titleSubtitles(text, baseUrl),
         });
       } else {
         this.notifyManifest(baseUrl, text, parsed, viaService, loadToken);

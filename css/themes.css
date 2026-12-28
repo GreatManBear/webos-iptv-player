@@ -460,3 +460,79 @@
   --catalog-focus: var(--accent);
   --catalog-focus-rgb: var(--accent-rgb);
 }
+
+/* OLED Blue Cards — black, with every channel on its own card. Row heights
+   stay as they are: the lists are virtualized. */
+[data-theme="oled-blue"] {
+  --bg-primary: #000000;
+  --catalog-hero-scrim-rgb: 0 0 0;
+  --bg-secondary: #000000;
+  --bg-tertiary: #1b2a44;
+  --bg-card: #1a1a1c;
+  --text-primary: #ececef;
+  --text-secondary: #a2a2a9;
+  --text-muted: #85858d;
+  --accent: #3d8bff;
+  --accent-dim: #1f5fd0;
+  --catalog-sort-selected-bg: #1f5fd0;
+  --accent-rgb: 61 139 255;
+  --accent-glow: rgb(var(--accent-rgb) / 0.3);
+  --danger: #ff4757;
+  --danger-rgb: 255 71 87;
+  --success: #2ed573;
+  --warning: #ffa502;
+  --warning-rgb: 255 165 2;
+  --border: #1f1f22;
+  --radius: 14px;
+  --scrollbar-thumb: var(--text-muted);
+  --catalog-surface: var(--bg-card);
+  --catalog-control: #1a1a1c;
+  --catalog-focus: var(--accent);
+  --catalog-focus-rgb: var(--accent-rgb);
+}
+
+/* The bar never changes, so nothing in it stays lit: no edge, and grey labels
+   except the section in use. */
+[data-theme="oled-blue"] .tab-bar {
+  border-bottom-color: transparent;
+}
+
+[data-theme="oled-blue"] .tab-bar-item:not(.active):not(.focused):not(.search-icon) {
+  color: #85858d;
+}
+
+[data-theme="oled-blue"] .tab-bar .search-icon:not(.focused) {
+  color: var(--text-secondary);
+}
+
+/* Full-screen art at full brightness is the brightest thing the app shows. */
+[data-theme="oled-blue"] .catalog-hero {
+  opacity: 0.72;
+}
+
+[data-theme="oled-blue"] .channel-item {
+  background: var(--bg-card);
+}
+
+[data-theme="oled-blue"] .channel-name {
+  font-size: 26px;
+  font-weight: 700;
+}
+
+[data-theme="oled-blue"] .channel-main .channel-logo-wrap {
+  --logo-size: 60px;
+  width: 104px;
+}
+
+[data-theme="oled-blue"] .group-icon {
+  display: none;
+}
+
+[data-theme="oled-blue"] .group-item.active {
+  --row-selection-fill: var(--accent-dim);
+  border-color: transparent;
+}
+
+[data-theme="oled-blue"] .group-item.active .group-count {
+  color: var(--text-primary);
+}

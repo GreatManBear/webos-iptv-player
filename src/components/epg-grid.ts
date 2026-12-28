@@ -7,12 +7,13 @@ import type {
   ChannelGroupId,
   ChannelScope,
   GuideLayout,
+  LivePlaybackSnapshot,
   PlaylistTab,
   Programme,
 } from '../types';
 import { html, inShownView, raw, type Safe } from '../utils/dom';
 import { morph } from '../utils/morph';
-import { channelKey, groupDisplayLabel, reminderChannelKey } from '../utils/channel';
+import { channelExactStreamIdentity, channelKey, groupDisplayLabel, reminderChannelKey } from '../utils/channel';
 import { playlistTabAfterReload } from '../utils/playlist';
 import { PlaylistService } from '../services/playlist-service';
 import { EpgService } from '../services/epg-service';
@@ -143,6 +144,8 @@ export class EpgGrid {
   private onChannelSelect: (index: number, catchup?: CatchupInfo, scope?: ChannelScope) => void;
   private onRevealTabBar?: () => void;
   private onManageReminders?: () => void;
+  // The picture window's channel, on the guide that has one.
+  private readonly preview?: () => LivePlaybackSnapshot | null;
   private selectedChannelIdx = 0;
   private selectedPlaylist = '';
   private playlistFocusIdx = 0;
@@ -273,11 +276,13 @@ export class EpgGrid {
     onChannelSelect: (index: number, catchup?: CatchupInfo, scope?: ChannelScope) => void,
     onRevealTabBar?: () => void,
     onManageReminders?: () => void,
+    preview?: () => LivePlaybackSnapshot | null,
   ) {
     this.container = container;
     this.onChannelSelect = onChannelSelect;
     this.onRevealTabBar = onRevealTabBar;
     this.onManageReminders = onManageReminders;
+    this.preview = preview;
     this.focusScope = Focus.register({
       id: 'guide.grid',
       mode: () => this.layout,
@@ -381,6 +386,20 @@ export class EpgGrid {
     this.timelineReady = false;
     this.clearRing();
     this.syncGroupScope();
+  }
+
+  /** The channel watched on the full screen, also when it was changed there. */
+  followChannel(channelIndex: number): void {
+    if (channelIndex >= 0 && channelIndex !== this.selectedChannelIdx) this.focusChannel(channelIndex);
+  }
+
+  get previewSlot(): HTMLElement | null {
+    return this.container.querySelector<HTMLElement>('.epg-preview-slot');
+  }
+
+  /** What the picture window plays, or how that goes, changed. */
+  refreshPreview(): void {
+    if (this.preview && this.timelineLayout && inShownView(this.container)) this.refreshTimelineDetail();
   }
 
   focusReminderEntry(): void {
@@ -1170,8 +1189,8 @@ export class EpgGrid {
     const groupRange = this.groupVirtualizer.getRange(groups.length, groupViewport);
 
     morph(this.container, html`
-      <div class="epg-view epg-view--timeline" data-key="epg-timeline">
-        <div class="epg-tl-toolbar">
+      <div class="epg-view epg-view--timeline${this.preview ? ' epg-view--preview' : ''}" data-key="epg-timeline">
+        ${this.preview ? this.previewTopMarkup(groups, groupRange) : html`<div class="epg-tl-toolbar">
           <div class="epg-tl-controls">
             ${showTabs ? this.playlistTabsMarkup(tabs) : ''}
             <div class="epg-filter-bar epg-tl-filters">
@@ -1180,7 +1199,7 @@ export class EpgGrid {
             </div>
           </div>
           ${this.legendMarkup()}
-        </div>
+        </div>`}
         <div class="epg-tl">
           <div class="epg-tl-surface" data-key="tl-surface" data-hover-target data-edge-scroll data-morph-preserve></div>
           <div class="epg-tl-focus" data-key="tl" style="${this.focusStyle()}"></div>
@@ -1192,8 +1211,8 @@ export class EpgGrid {
             t(this.loadingChannels ? 'app.loadingChannels' : 'channel.empty')
           }</div>`}
         </div>
-        <div class="epg-tl-detail" style="${this.detailFrozen === null ? '' : `height: ${this.detailFrozen}px`}">${
-          this.detailMarkup()}</div>
+        ${this.preview ? '' : html`<div class="epg-tl-detail" style="${this.detailFrozen === null ? '' : `height: ${this.detailFrozen}px`}">${
+          this.detailMarkup()}</div>`}
       </div>
     `);
 
@@ -1228,7 +1247,8 @@ export class EpgGrid {
   // The details cover the rows' foot; the rows keep their box.
   private fitTimelineToDetail(): void {
     const detail = this.container.querySelector<HTMLElement>('.epg-tl-detail');
-    this.timelineDetailHeight = detail?.offsetHeight ?? 0;
+    // Beside the picture window it covers no rows.
+    this.timelineDetailHeight = this.preview ? 0 : detail?.offsetHeight ?? 0;
     this.timeline.setHeight(this.timelineViewHeight());
     this.placeTimelineFocus();
   }
@@ -1236,7 +1256,7 @@ export class EpgGrid {
   private refreshTimelineDetail(): void {
     const detail = this.container.querySelector<HTMLElement>('.epg-tl-detail');
     if (!detail) return;
-    morph(detail, this.detailMarkup());
+    this.paintDetail(detail);
     const before = this.timeline.paintKey();
     this.fitTimelineToDetail();
     if (this.timeline.paintKey() !== before) this.requestTimelineFrame();
@@ -1372,6 +1392,79 @@ export class EpgGrid {
   }
 
 
+  private paintDetail(detail: HTMLElement): void {
+    if (!this.preview) {
+      morph(detail, this.detailMarkup());
+      return;
+    }
+    morph(detail, this.infoMarkup());
+    const slot = this.previewSlot;
+    if (slot) morph(slot, this.slotMarkup());
+  }
+
+  // Above the rows: the picture window, the focused program, and the filters.
+  private previewTopMarkup(groups: GroupOption[], groupRange: VirtualRange): Safe {
+    return html`
+      <div class="epg-top">
+        <div class="epg-preview-slot" data-key="epg-preview">${this.slotMarkup()}</div>
+        <div class="epg-tl-detail epg-info">${this.infoMarkup()}</div>
+        <div class="epg-side">
+          <div class="epg-filter-bar epg-tl-filters">
+            ${this.groupControlMarkup(groups, groupRange)}
+            ${this.searchBoxMarkup()}
+          </div>
+          ${this.legendMarkup()}
+        </div>
+      </div>`;
+  }
+
+  // Clear while a channel plays, as the picture shows through.
+  private slotMarkup(): Safe {
+    const playing = this.preview?.();
+    if (!playing) return html`<div class="epg-preview-idle"><span class="edit-key key-ok">OK</span><span>${t('reminder.watchNow')}</span></div>`;
+    const message = playing.status === 'loading' ? t('common.loading')
+      : playing.status === 'buffering' ? t('preview.connecting')
+      : playing.status === 'error' ? playing.failure ?? t('player.streamError') : '';
+    return html`
+      ${message ? html`<div class="epg-preview-idle">${message}</div>` : ''}
+      <div class="epg-preview-name">${playing.channel.name}</div>`;
+  }
+
+  private infoMarkup(): Safe {
+    const item = this.timelineRows()[this.timeline.row];
+    if (!item) return html``;
+    const keys = this.focusCol === 'timeline' && !this.searchInputFocused();
+    const p = this.timeline.focusedProgramme();
+    const playing = this.preview?.();
+    const open = !!playing && playing.status !== 'error'
+      && channelExactStreamIdentity(playing.channel) === channelExactStreamIdentity(item.channel);
+    const now = Date.now();
+    const live = !p || (p.start.getTime() <= now && now < p.stop.getTime());
+    const ok = !keys ? null : live ? t(open ? 'preview.fullScreen' : 'reminder.watchNow') : this.programmeOkLabel(item.channel, p);
+    const hint = ok ? html`<div class="epg-info-hint">${okHint(ok)}</div>` : '';
+    if (!p) {
+      return html`
+        <div class="epg-info-channel">${item.channel.name}</div>
+        <div class="epg-info-title epg-info-none">${t('epg.noInfo')}</div>
+        ${hint}`;
+    }
+    const start = p.start.getTime();
+    const stop = p.stop.getTime();
+    const view = programView(liveSource(item.channel), p);
+    const day = formatDayLabel(p.start);
+    return html`
+      <div class="epg-info-channel">${item.channel.name}</div>
+      <div class="epg-info-title">${view.title}</div>
+      <div class="epg-info-when">
+        ${live ? liveBadge() : start > now ? raw(bellIcon(this.hasReminder(item.channel, start))) : ''}
+        <span>${live ? '' : `${day.weekday} `}${formatTime(p.start)} – ${formatTime(p.stop)}</span>
+        <span class="epg-info-left">${live ? t('preview.timeLeft', { minutes: Math.ceil((stop - now) / 60000) }) : formatDuration(stop - start)}</span>
+      </div>
+      ${live ? html`<div class="epg-info-bar"><i style="width:${String(Math.round((now - start) * 100 / (stop - start)))}%"></i></div>` : ''}
+      ${/^no info/i.test(view.description) ? '' : programDescription('epg-info-desc', view)}
+      ${hint}`;
+  }
+
   private timelineStamp(): string {
     return `${this.timelineStyleKey}|${this.timeline.paintKey()}`;
   }
@@ -1417,7 +1510,7 @@ export class EpgGrid {
     if (ring) this.writeRing(ring);
     this.placeNowPill();
     const detail = this.container.querySelector<HTMLElement>('.epg-tl-detail');
-    if (detail) morph(detail, this.detailMarkup());
+    if (detail) this.paintDetail(detail);
     const key = `${this.timeline.row}|${this.timeline.windowStartMs}`;
     if (key !== this.timelineDrawnKey || this.timeline.isAnimating()) this.drawTimeline();
     const before = this.timeline.paintKey();
@@ -1609,7 +1702,7 @@ export class EpgGrid {
 
   private freezeDetail(): void {
     const detail = this.container.querySelector<HTMLElement>('.epg-tl-detail');
-    if (!detail || this.detailFrozen !== null) return;
+    if (!detail || this.preview || this.detailFrozen !== null) return;
     this.detailFrozen = detail.offsetHeight;
     detail.style.height = `${this.detailFrozen}px`;
   }

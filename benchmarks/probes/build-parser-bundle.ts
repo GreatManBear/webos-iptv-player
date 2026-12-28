@@ -13,6 +13,7 @@ const define = {
   __APP_ID__: JSON.stringify(appinfo.id),
   __APP_VERSION__: JSON.stringify('0.0.0-benchmark'),
   __SERVICE_ID__: JSON.stringify(service.id),
+  __ON_AIR_ONLY__: 'false',
   __ENABLE_PSEUDO_LOCALE__: 'false',
 };
 await mkdir('test-output/benchmarks', { recursive: true });

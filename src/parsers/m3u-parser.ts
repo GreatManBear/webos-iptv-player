@@ -791,8 +791,10 @@ function parseExtInf(body: string, catchup: CatchupContext | null = null): Chann
   const displayName = scanned.titleIndex >= 0
     ? body.slice(scanned.titleIndex + 1).trim()
     : '';
+  // Some lists repeat the guide id as tvg-name; the title is then the only real name.
+  const guideName = attrs['tvg-name'] === attrs['tvg-id'] ? '' : attrs['tvg-name'];
   const channel = emptyChannel(
-    attrs['tvg-name'] || displayName || attrs['tvg-id'] || 'Unknown',
+    guideName || displayName || attrs['tvg-id'] || 'Unknown',
   );
   channel.id = attrs['tvg-id'] || '';
   channel.logo = attrs['tvg-logo'] || attrs.logo || '';

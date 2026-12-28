@@ -1749,3 +1749,66 @@ html[data-animation="full"] .player-sidebar.visible.group-picker-hint .sidebar-p
   border-color: var(--focus-ring);
   color: #fff;
 }
+
+/* Picture in picture: the video above the pages, below the tab bar and prompts. */
+.pip-on #video-player { z-index: 50 !important; }
+
+.pip-frame {
+  position: fixed;
+  z-index: 51;
+  right: 40px;
+  bottom: 40px;
+  width: 480px;
+  height: 270px;
+  border-radius: var(--radius);
+  box-shadow: 0 0 0 3px var(--border), 0 8px 28px rgba(0, 0, 0, 0.7);
+  cursor: pointer;
+}
+
+.pip-frame.pip-left {
+  right: auto;
+  left: 40px;
+}
+
+.pip-frame.pip-docked {
+  right: auto;
+  bottom: auto;
+  box-shadow: none;
+}
+
+.pip-docked .pip-hint { left: auto; right: 12px; }
+
+.pip-message {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 20px;
+  font-size: 22px;
+  text-align: center;
+  color: var(--text-secondary);
+  background: #000;
+  border-radius: inherit;
+}
+
+.pip-hint {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  padding: 8px 14px;
+  font-size: 20px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.8);
+  border-radius: var(--radius);
+}
+
+.pip-hint .edit-key.key-back {
+  display: inline-block;
+  width: auto;
+  height: auto;
+  margin-right: 10px;
+  font-size: 18px;
+}
+
+.pip-frame:hover { box-shadow: 0 0 0 3px var(--focus-ring); }

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, it, expect, onTestFinished, vi } from 'vitest';
-import { HlsSubtitles, wallToMediaSeconds, newestPdt, oldestPdt, lowPercentile, cueKey, parseMediaPlaylist, pickVideoVariant, planSameTextMerges, isPermanentSubtitleFailure } from './hls-subtitles';
+import { HlsSubtitles, wallToMediaSeconds, newestPdt, oldestPdt, lowPercentile, cueKey, parseMediaPlaylist, pickVideoVariant, planSameTextMerges, isPermanentSubtitleFailure, loadPlaylistCues, titleSubtitles } from './hls-subtitles';
 import { LegacyAbortController } from '../test/legacy-fetch';
 import { faultFetch } from '../test/fault-fetch';
 import type { Fault } from '../test/fault-plan';
@@ -260,6 +260,33 @@ describe('HlsSubtitles on the video element', () => {
 
   it('uses the start date a TV knows', async () => {
     expect(await cueTimes(new Date(Date.parse(P0) - 10_000))).toEqual([[11, 13]]);
+  });
+});
+
+describe('subtitles listed in a title master', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('become sidecar playlists with absolute URLs', () => {
+    expect(titleSubtitles([
+      '#EXTM3U',
+      '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="s",NAME="Track 1",LANGUAGE="l1",FORCED=NO,URI="s/1.m3u8"',
+      '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="s",NAME="Track 2",LANGUAGE="l2",FORCED=YES,URI="s/2.m3u8"',
+      '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="Track 3",LANGUAGE="l1",URI="a.m3u8"',
+    ].join('\n'), 'http://host/m/master.m3u8?t=1')).toEqual([
+      { id: 'hls:0', name: 'Track 1', lang: 'l1', url: 'http://host/m/s/1.m3u8', playlist: true },
+      { id: 'hls:1', name: 'Track 2', lang: 'l2', url: 'http://host/m/s/2.m3u8', playlist: true, forced: true },
+    ]);
+  });
+
+  it('load every file of the playlist once, on media time', async () => {
+    const files: Record<string, string> = {
+      'http://host/s/1.m3u8': '#EXTM3U\n#EXTINF:60,\na.vtt\n#EXTINF:60,\nb.vtt\n#EXT-X-ENDLIST',
+      'http://host/s/a.vtt': 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nAlpha\n\n00:00:59.000 --> 00:01:01.000\nBravo\n',
+      'http://host/s/b.vtt': 'WEBVTT\n\n00:00:59.000 --> 00:01:01.000\nBravo\n\n00:01:10.000 --> 00:01:12.000\nCharlie\n',
+    };
+    vi.stubGlobal('fetch', faultFetch(url => (files[url] === undefined ? undefined : { body: files[url] })));
+    expect((await loadPlaylistCues('http://host/s/1.m3u8')).map(cue => [cue.start, cue.text]))
+      .toEqual([[1, 'Alpha'], [59, 'Bravo'], [70, 'Charlie']]);
   });
 });
 

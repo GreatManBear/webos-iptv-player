@@ -7,7 +7,7 @@ import { morph } from '../utils/morph';
 import { formatDuration, formatPosition, formatTime, getProgress } from '../utils/time';
 import { t, tp } from '../i18n';
 import {
-  AI_ICON, AUDIO_ICON, CLOSE_ICON, MORE_ICON, NEXT_EPISODE_ICON, PAUSE_ICON, PLAY_ICON,
+  AI_ICON, AUDIO_ICON, CLOSE_ICON, MORE_ICON, PIP_ICON, NEXT_EPISODE_ICON, PAUSE_ICON, PLAY_ICON,
   PREVIOUS_EPISODE_ICON, RESYNC_ICON, SEEK_ICON, SUBTITLE_ICON,
 } from './icons';
 import type { SeekThumbnail } from '../services/seek-preview';
@@ -139,7 +139,7 @@ export interface PlayerOsdOptions {
   onPlayNext: () => void;
   onCancelNext: () => void;
   onSkipEpisode: (step: 1 | -1) => void;
-  onMenu?: (section: 'main' | 'subtitles' | 'audio') => void;
+  onMenu?: (section: 'main' | 'subtitles' | 'audio' | 'pip') => void;
   hasAudio?: () => boolean;
   hasSubtitles?: () => boolean;
   onStep?: (dir: 1 | -1) => void;
@@ -880,6 +880,7 @@ export class PlayerOsd {
           <button data-key="audio" data-osd-menu="audio"
             ${raw(this.callbacks.hasAudio?.() ? 'data-focusable' : 'disabled')} aria-label="${audio}">${controlIcon(AUDIO_ICON, audio)}</button>
           <button data-key="menu" data-focusable data-osd-menu="main" aria-label="${menu}">${controlIcon(MORE_ICON, menu)}</button>
+          ${CONFIG.ON_AIR_ONLY ? html`<button data-key="pip" data-focusable data-osd-menu="pip" aria-label="${t('player.pip')}">${controlIcon(PIP_ICON, t('player.pip'))}</button>` : ''}
         </div>
       </div>
     `;
@@ -1154,7 +1155,7 @@ export class PlayerOsd {
     else if (data.golive !== undefined) this.callbacks.onGoLive();
     else if (data.resync !== undefined) this.callbacks.onResync();
     else if (data.osdTranslate !== undefined) this.toggleTranslation();
-    else if (data.osdMenu === 'main' || data.osdMenu === 'subtitles' || data.osdMenu === 'audio') {
+    else if (data.osdMenu === 'main' || data.osdMenu === 'subtitles' || data.osdMenu === 'audio' || data.osdMenu === 'pip') {
       this.releaseControls();
       this.callbacks.onMenu?.(data.osdMenu);
     }

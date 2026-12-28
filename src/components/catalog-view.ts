@@ -199,6 +199,8 @@ const ART_ABANDON_MS = 60000;
 // Focus must rest this long on a tile before its hero backdrop loads, so a
 // fast pass along a rail starts no downloads.
 const HERO_ART_DELAY_MS = 400;
+// A page kept this long loads again, for new titles.
+const BROWSE_KEEP_MS = 30 * 60 * 1000;
 
 export abstract class CatalogView<C extends { id: string; name: string }, I extends CategoryItem> {
   protected nav: SpatialNav;
@@ -260,6 +262,9 @@ export abstract class CatalogView<C extends { id: string; name: string }, I exte
   private readonly posters: PosterTiles;
   private heroTimer: ReturnType<typeof setTimeout> | null = null;
   private heroTimerUrl = '';
+  private openedAt = 0;
+  // The page's list of categories is on its way.
+  private opening = false;
   private heldHero: { name: string; background: string; art: HeroArt | null } | null = null;
   // The art the open detail shows, kept until its replacement has loaded,
   // and the URLs it waits on, so only their loads re-render it.
@@ -896,6 +901,11 @@ export abstract class CatalogView<C extends { id: string; name: string }, I exte
     return this.requestController.signal;
   }
 
+  /** The corner's picture moved on to another episode, or ended. */
+  refreshOpenTitle(): void {
+    if (this.mode === 'detail') this.refreshPlaybackState();
+  }
+
   refreshPlaybackState(): void {
     this.refreshMarks();
     if (this.mode === 'detail') {
@@ -909,7 +919,44 @@ export abstract class CatalogView<C extends { id: string; name: string }, I exte
     }
   }
 
+  // Leaving the section. On Air Hub's page stays built behind the next one, so
+  // coming back shows it at once.
   deactivate(): void {
+    if (CONFIG.ON_AIR_ONLY && this.keepBrowse()) return;
+    this.drop();
+  }
+
+  private keepBrowse(): boolean {
+    if (!this.account || this.browseStale || ParentalControlService.catalogProtection(this.parentalKind, this.account.id)) return false;
+    ProgramTranslation.release(this);
+    this.clearPrompt.hide();
+    this.trailerPrompt.hide();
+    this.dismissSort(null);
+    if (this.deepLinkBack) this.leaveDeepLink();
+    // Managing a list, its grid and an opened title are one Back each.
+    for (let steps = 0; steps < 4 && this.mode !== 'browse'; steps++) this.onBack();
+    return this.mode === 'browse' && !this.browseStale;
+  }
+
+  // Shows the page kept since the last visit, or loads it.
+  async reopen(account: PlaylistEntry): Promise<void> {
+    const kept = CONFIG.ON_AIR_ONLY && !this.browseStale && this.mode === 'browse' && this.account?.id === account.id
+      && Date.now() - this.openedAt < BROWSE_KEEP_MS;
+    if (kept && this.opening) return;
+    if (!kept || !this.categories.length) {
+      await this.open(account);
+      return;
+    }
+    this.refreshPlaybackState();
+    this.requestNearRails();
+  }
+
+  /** For a page still on screen when the TV comes back; one being used stays as it is. */
+  reopenIfOld(account: PlaylistEntry): void {
+    if (this.mode === 'browse' && Date.now() - this.openedAt >= BROWSE_KEEP_MS) void this.open(account);
+  }
+
+  drop(): void {
     ProgramTranslation.release(this);
     if (this.heroTimer !== null) clearTimeout(this.heroTimer);
     this.heroTimer = null;
@@ -962,6 +1009,8 @@ export abstract class CatalogView<C extends { id: string; name: string }, I exte
     this.dismissSort(null);
     const signal = this.beginRequests();
     this.account = account;
+    this.openedAt = Date.now();
+    this.opening = true;
     this.refreshMarks();
     this.deepLinkBack = null;
     this.browseReturn = null;
@@ -992,6 +1041,7 @@ export abstract class CatalogView<C extends { id: string; name: string }, I exte
       this.resume = this.visibleResume(account.id);
       const categories = await this.loadCategories(account, signal);
       if (signal.aborted || this.account?.id !== account.id) return;
+      this.opening = false;
       this.categories = categories.filter(category => !ParentalControlService.isCategoryConcealed({
         kind: this.parentalKind === 'vod' ? 'vod-category' : 'series-category',
         accountId: account.id,
@@ -1006,6 +1056,7 @@ export abstract class CatalogView<C extends { id: string; name: string }, I exte
       await Promise.all(initial.map(promise => promise.then(() => undefined, () => undefined)));
     } catch (err) {
       if (signal.aborted) return;
+      this.opening = false;
       log.error(
         'Catalog browse load failed',
         'event=xtream.view.load.failed',
@@ -1768,6 +1819,7 @@ export abstract class CatalogView<C extends { id: string; name: string }, I exte
   // poster, which its tile has already fetched, until then or if it fails.
   // The backdrop starts loading only once focus rests on the title.
   private heroUrl(art: HeroArt): string {
+    if (CONFIG.ON_AIR_ONLY) return '';
     const url = this.heroBackdrop(art);
     // A re-render of the same hero keeps its wait running.
     if (this.heroTimer === null || this.heroTimerUrl !== url) {
@@ -2758,15 +2810,16 @@ export abstract class CatalogView<C extends { id: string; name: string }, I exte
         ${!hasContent
           ? html`<p class="catalog-hint catalog-empty">${this.emptyMessage}</p>`
           : html`
+            ${CONFIG.ON_AIR_ONLY ? '' : html`
             <div class="catalog-hero" data-under-tab-bar style="background-image: url('${heroBg}')">
               <div class="catalog-hero-scrim"></div>
             </div>
             <div class="catalog-hero-body">
               <div class="catalog-hero-kicker">${this.kicker}</div>
               <h1 class="catalog-hero-title">${heroName}</h1>
-            </div>
-            <div class="catalog-rails">
-              <div class="catalog-rails-spacer"></div>
+            </div>`}
+            <div class="catalog-rails${CONFIG.ON_AIR_ONLY ? ' catalog-rails-plain' : ''}">
+              ${CONFIG.ON_AIR_ONLY ? '' : html`<div class="catalog-rails-spacer"></div>`}
               <div class="catalog-rails-body">
                 ${this.categories.length ? html`
                   <div class="catalog-entry-row" data-key="entry-row" data-nav-container data-nav-leave-left="" data-nav-leave-right="">${this.allCategoriesButton()}</div>

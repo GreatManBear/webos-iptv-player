@@ -74,6 +74,20 @@ describe('VodSubtitles', () => {
     expect(subs.owns(track as unknown as TextTrack)).toBe(true);
   });
 
+  it('loads a sidecar that is an HLS subtitle playlist', async () => {
+    const files: Record<string, string> = {
+      'http://host/s.m3u8': '#EXTM3U\n#EXTINF:7000,\na.vtt\n#EXT-X-ENDLIST',
+      'http://host/a.vtt': 'WEBVTT\n\n00:50:00.000 --> 00:50:02.000\nHi\n',
+    };
+    fetchTextMock.mockImplementation(async (url: string) => files[url]);
+    subs.attach(video, []);
+    subs.addOnline(video, { ...sidecar({ url: 'http://host/s.m3u8' }), playlist: true });
+
+    await subs.show(0);
+
+    expect(track.cues).toEqual([{ startTime: 3000, endTime: 3002, text: 'Hi' }]);
+  });
+
   it('uses in-memory text and preserves WebVTT cue settings', async () => {
     subs.attach(video, [sidecar({
       url: '',

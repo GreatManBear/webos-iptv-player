@@ -1,5 +1,5 @@
 import * as esbuild from 'esbuild';
-import { cpSync, readFileSync, writeFileSync, readdirSync, rmSync, mkdirSync } from 'fs';
+import { copyFileSync, cpSync, readFileSync, writeFileSync, readdirSync, rmSync, mkdirSync } from 'fs';
 import {
   LEGACY_JS_BANNER,
   scanBundle,
@@ -71,6 +71,8 @@ const define = {
   '__APP_ID__': JSON.stringify(appinfo.id),
   '__SERVICE_ID__': JSON.stringify(serviceId),
   '__ENABLE_PSEUDO_LOCALE__': JSON.stringify(isPreview),
+  // The default build: On Air Hub is the only login. ON_AIR_ONLY=0 builds the full player.
+  '__ON_AIR_ONLY__': JSON.stringify(process.env.ON_AIR_ONLY !== '0'),
 };
 // Target Chromium 53 — the engine on webOS 4. This down-levels newer
 // syntax (`?.`, `??`, etc.) which would otherwise fail to parse on
@@ -102,6 +104,12 @@ const shippedBuilds = [
   { name: 'app', config: appBuild },
   { name: 'worker', config: workerBuild },
 ];
+// Shrinks On Air Hub's posters; a build without it shows them as they come.
+const posterWorkerBuild = {
+  ...workerBuild,
+  entryPoints: ['src/workers/poster-worker.ts'],
+  outfile: 'dist/js/poster-worker.js',
+};
 
 // Shipped bundles (minified, both go into the IPK).
 const bundled = await Promise.all(shippedBuilds.map(({ config }) =>
@@ -110,6 +118,15 @@ const bundled = await Promise.all(shippedBuilds.map(({ config }) =>
 const shakaBundle = readFileSync('node_modules/shaka-player/dist/shaka-player.dash.js', 'utf8');
 validateShakaBundle(shakaBundle);
 writeFileSync('dist/js/shaka-player.dash.js', shakaBundle);
+
+// On Air Hub's movies and episodes play through hls.js on the TV too.
+if (process.env.ON_AIR_ONLY === '0') {
+  rmSync('dist/js/hls.min.js', { force: true });
+  rmSync('dist/js/poster-worker.js', { force: true });
+} else {
+  copyFileSync('node_modules/hls.js/dist/hls.min.js', 'dist/js/hls.min.js');
+  await esbuild.build({ ...posterWorkerBuild, minify: true });
+}
 
 // webOS 4 (Chromium 53) bundle compat gate. Down-leveling handles post-53
 // *syntax*, but not *APIs* — and dependencies get bundled in without passing

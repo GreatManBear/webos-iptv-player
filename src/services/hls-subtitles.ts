@@ -1,5 +1,6 @@
-import { parseWebVTT } from '../utils/webvtt';
-import { FetchTextError, fetchFailureReason, fetchTextResult, type TextResult } from '../utils/fetch-helper';
+import type { SidecarSubtitle } from '../types';
+import { parseWebVTT, type VttCue } from '../utils/webvtt';
+import { FetchTextError, fetchFailureReason, fetchText, fetchTextResult, type TextResult } from '../utils/fetch-helper';
 import { CONFIG } from '../config';
 import { createLogger } from '../utils/logger';
 import { t } from '../i18n';
@@ -11,13 +12,14 @@ const POLL_MS = 2000;        // subtitle media playlist target-duration is ~2s
 const WINDOW = 15;           // only the most recent N segments (~30s); playlists can hold hours
 const CUE_RETENTION_S = 30;  // drop cues this far behind the playhead
 const CALIB_REMEASURE_MS = 6000;  // re-sample the reconstructed startDate this often (averaged)
+const SEGMENT_BATCH = 4;     // a title's subtitle files loaded at once
 const SEGMENT_ATTEMPTS = 3;  // a segment refused this often is left alone
 const MERGE_GAP_S = 1.0;          // merge same-text cues within this gap (boundary-split blink/overlap)
 const LIVE_HOLD_BACK_TARGETS = 3; // HLS players start live this many target durations behind the end
 const CLOCK_WAIT_MS = 10000; // an external clock silent this long is worth a diag event
 
 interface Segment { uri: string; pdtMs: number | null; durS: number; }
-interface Rendition { name: string; lang: string; uri: string; def: boolean; index: number; }
+interface Rendition { name: string; lang: string; uri: string; def: boolean; forced: boolean; index: number; }
 interface MediaPlaylist { segs: Segment[]; unsupported: 'fmp4' | 'encrypted' | null; targetS: number; }
 
 export interface HlsSubtitlesOptions {
@@ -535,7 +537,7 @@ export function pickVideoVariant(master: string): string | null {
   return null;
 }
 
-function pickSubtitleRendition(master: string, want?: { name?: string; lang?: string }): Rendition | null {
+function subtitleRenditions(master: string): Rendition[] {
   const subs: Rendition[] = [];
   for (const line of master.split(/\r?\n/)) {
     if (!line.startsWith('#EXT-X-MEDIA:') || !/TYPE=SUBTITLES(?:,|$)/.test(line)) continue;
@@ -544,9 +546,48 @@ function pickSubtitleRendition(master: string, want?: { name?: string; lang?: st
     if (!uri) continue;
     subs.push({
       name: attr('NAME'), lang: attr('LANGUAGE'), uri,
-      def: /[:,]DEFAULT=YES(?:,|$)/.test(line), index: subs.length,
+      def: /[:,]DEFAULT=YES(?:,|$)/.test(line), forced: /[:,]FORCED=YES(?:,|$)/.test(line), index: subs.length,
     });
   }
+  return subs;
+}
+
+/** The subtitles an HLS movie or episode lists in its master, as sidecar files. */
+export function titleSubtitles(master: string, base: string): SidecarSubtitle[] {
+  return subtitleRenditions(master).map(rendition => ({
+    id: `hls:${String(rendition.index)}`,
+    name: rendition.name,
+    lang: rendition.lang,
+    url: new URL(rendition.uri, base).href,
+    playlist: true,
+    ...(rendition.forced ? { forced: true } : {}),
+  }));
+}
+
+/** Every cue of a finished subtitle playlist, whose cue times are media times. */
+export async function loadPlaylistCues(url: string): Promise<VttCue[]> {
+  const { segs, unsupported } = parseMediaPlaylist(await fetchText(url));
+  if (unsupported) throw new Error(`Subtitle playlist is ${unsupported}`);
+  const seen = new Set<string>();
+  const cues: VttCue[] = [];
+  for (let i = 0; i < segs.length; i += SEGMENT_BATCH) {
+    const texts = await Promise.all(segs.slice(i, i + SEGMENT_BATCH)
+      .map(seg => fetchText(new URL(seg.uri, url).href)));
+    for (const text of texts) {
+      for (const cue of parseWebVTT(text).cues) {
+        // A cue that crosses into the next file is repeated there.
+        const key = cueKey(cue.start * 1000, cue.end * 1000, cue.text);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        cues.push(cue);
+      }
+    }
+  }
+  return cues;
+}
+
+function pickSubtitleRendition(master: string, want?: { name?: string; lang?: string }): Rendition | null {
+  const subs = subtitleRenditions(master);
   if (!subs.length) return null;
   if (want?.name) {
     const m = subs.find(s => s.name.toLowerCase() === want.name!.toLowerCase());

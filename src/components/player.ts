@@ -43,6 +43,7 @@ import {
 import { EpgService } from '../services/epg-service';
 import { startOverCatchup, startOverProgramme } from '../services/start-over';
 import { XtreamArchiveService } from '../services/xtream-archive';
+import { reportOnAirPosition } from '../services/onair-bridge';
 import { StorageService, type UpNextTiming } from '../services/storage-service';
 import type { AspectRatio } from '../services/aspect-ratio';
 import { PlayerAspect } from './player-aspect';
@@ -124,6 +125,7 @@ const STREAMING_MIMES = new Set(['application/vnd.apple.mpegurl', 'application/d
 
 export class Player {
   private container: HTMLElement;
+  private minimized = false;
   private onBack: () => void;
   private onTvPlaybackChanged: (channelIndex: number, catchupStart: number | null) => void;
   private canAutoRevealOsd: () => boolean;
@@ -1204,6 +1206,12 @@ export class Player {
     );
   }
 
+  /** A channel that is not in the list, as a game may name one. */
+  playUnlisted(channel: Channel): void {
+    if (!this.videoEl) return;
+    this.authorizeLive(channel, () => { this.playResolved(channel, -1, undefined, null); }, false);
+  }
+
   private playResolved(
     channel: Channel,
     channelIndex: number,
@@ -1314,7 +1322,7 @@ export class Player {
     this.onPlaybackStateChanged();
     this.loadStream(url, channel.extras, { headers: channelHttpHeaders(channel) });
     this.showOSD();
-    if (!this.livePreviewMode) show(this.container);
+    this.reveal();
     const reconnectLimit = StorageService.getLiveReconnectAttempts();
     this.stallWatchdog.start(
       isWebOS(),
@@ -1392,6 +1400,12 @@ export class Player {
     this.logVodTracks(el, 'late');
   }
 
+  // The in-app player starts at the resume point instead of seeking there.
+  private titleLoad(): PipelineLoadOptions {
+    return CONFIG.ON_AIR_ONLY && this.pendingResumeSecs > 0
+      ? { direct: true, startSeconds: this.pendingResumeSecs } : { direct: true };
+  }
+
   playVod(v: VodPlayback): void {
     this.authorizeVod(v, () => this.playVodResolved(v));
   }
@@ -1430,7 +1444,7 @@ export class Player {
     this.pendingSeekTarget = null;
     this.osd.clearFailedIcons();
     this.videoEl.classList.add('active');
-    this.loadStream(v.url, null, { direct: true });
+    this.loadStream(v.url, null, this.titleLoad());
     // A reconnect the app was hidden for continues its outage.
     if (outage) {
       this.channelPlayed = true;
@@ -1447,7 +1461,7 @@ export class Player {
       if (this.osd.isVisible()) this.osd.render();
     });
     this.showOSD();
-    show(this.container);
+    this.reveal();
   }
 
   // `advance: false` (stepping back) keeps an episode left in its credits from
@@ -1459,6 +1473,7 @@ export class Player {
     const dur = Number.isFinite(el.duration) ? el.duration : 0;
     if (dur <= 0) return; // metadata not loaded yet — currentTime is 0/unknown; don't clobber the stored point
     const position = target ?? (el.currentTime || 0);
+    void reportOnAirPosition(v.url, position, dur);
     // Leaving in the credits finishes the episode as `ended` would.
     if (advance && v.kind === 'episode' && v.watchlistOwner
         && position >= dur - CONFIG.XTREAM.RESUME_FINISH_PAD) {
@@ -1579,8 +1594,12 @@ export class Player {
         // A wheel flick sends several notches; only a deliberate key skips.
         if (!KeyHandler.isWheelAction()) this.skipEpisode(action === 'channel_up' ? 1 : -1);
         break;
+      case 'up':
+      case 'down':
+        if (CONFIG.ON_AIR_ONLY) this.showOSD();
+        break; // otherwise no-ops (no channels in VOD)
       default:
-        break; // up/down are no-ops (no channels in VOD)
+        break;
     }
   }
 
@@ -1660,12 +1679,15 @@ export class Player {
     if (this.vod) {
       const v = this.vod;
       const timing = this.upNextTiming;
+      const end = this.videoEl?.duration ?? 0;
+      if (Number.isFinite(end)) void reportOnAirPosition(v.url, end, end);
       this.vod = null; // before stop(), so it doesn't re-save a resume point for a finished movie
       finishVod(v);
       this.stop();
       const next = timing === 'off' ? null : upNextPlayback(v);
       if (next) {
-        this.startNextItem(next, v, timing === 'after');
+        // A small picture has no room for the countdown.
+        this.startNextItem(next, v, timing === 'after' && !this.minimized);
         return;
       }
       v.onBack();
@@ -1804,8 +1826,8 @@ export class Player {
       () => this.osd.render(),
       () => this.playNextItem(),
     );
-    this.osd.show();
-    show(this.container);
+    this.showOSD();
+    this.reveal();
   }
 
   private playNextItem(): void {
@@ -2264,7 +2286,7 @@ export class Player {
   }
 
   showOSD(): void {
-    if (this.livePreviewMode) return;
+    if (this.livePreviewMode || this.minimized) return;
     this.osd.show();
   }
 
@@ -2315,13 +2337,43 @@ export class Player {
     if (this.osd.handlePromptKey(action)) return true;
     // Let the player's Back path cancel the target before leaving the controls.
     if (action === 'back' && this.scrub) return false;
-    // Live keeps Up/Down for channel changes. VOD has no channels.
-    return this.osd.handleControlKey(action, this.isVod());
+    // Live keeps Up/Down for channel changes, except on On Air Hub, where the channel keys do that.
+    return this.osd.handleControlKey(action, this.isVod() || CONFIG.ON_AIR_ONLY);
   }
 
   getVideoElement(): HTMLVideoElement | null { return this.videoEl; }
 
   isInLivePreview(): boolean { return this.livePreviewMode; }
+
+  /** Something plays, or its next episode is about to. */
+  isOccupied(): boolean { return this.playbackActive || !!this.vod; }
+
+  /** Whether the picture can be made small: one drawn outside the page cannot. */
+  canMinimize(): boolean {
+    return this.isOccupied() && !this.liveFailure && !this.pipeline.isLunaActive() && !this.pipeline.isLunaPending();
+  }
+
+  /** While other pages show around the picture, the player's own screen stays away. */
+  setMinimized(on: boolean): void {
+    this.minimized = on;
+    if (!on) return;
+    this.dropScrub();
+    this.hideOSD();
+    hide(this.container);
+  }
+
+  /** Where a movie or episode goes back to; null for a channel. */
+  titleOrigin(): (() => void) | null { return this.vod?.onBack ?? null; }
+
+  /** What the small picture is called. */
+  playingName(): string { return this.vod?.title ?? this.currentChannel?.name ?? ''; }
+
+  /** The movie or episode playing; '' for a channel or nothing. */
+  titleId(): string { return this.vod?.itemId ?? ''; }
+
+  private reveal(): void {
+    if (!this.livePreviewMode && !this.minimized) show(this.container);
+  }
 
   enterLivePreview(): void {
     if (this.livePreviewMode) return;
@@ -3736,7 +3788,7 @@ export class Player {
     this.pendingSeekTarget = null;
     this.recreateVideoEl();
     this.videoEl?.classList.add('active');
-    this.loadStream(v.url, null, reload ? { direct: true, reload } : { direct: true });
+    this.loadStream(v.url, null, reload ? { ...this.titleLoad(), reload } : this.titleLoad());
     this.tracks.attachVod(v);
   }
 
@@ -3878,10 +3930,16 @@ export class Player {
         this.stepPlayback(action);
         break;
       case 'up':
+        if (CONFIG.ON_AIR_ONLY) this.showOSD();
+        else this.channelUp();
+        break;
       case 'channel_up':
         this.channelUp();
         break;
       case 'down':
+        if (CONFIG.ON_AIR_ONLY) this.showOSD();
+        else this.channelDown();
+        break;
       case 'channel_down':
         this.channelDown();
         break;

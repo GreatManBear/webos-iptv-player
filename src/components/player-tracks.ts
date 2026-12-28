@@ -109,6 +109,16 @@ function sidecarName(sidecar: SidecarSubtitle): string {
   return sidecar.name || sidecar.lang || t('player.subtitles');
 }
 
+// A title can list dozens of languages: the viewer's comes first, then English.
+function byViewerLanguage<T extends { lang: string }>(subtitles: readonly T[]): T[] {
+  const own = languageKey(getLocale());
+  const rank = (subtitle: T): number => {
+    const lang = languageKey(subtitle.lang);
+    return lang === own ? 0 : lang === 'en' ? 1 : 2;
+  };
+  return [0, 1, 2].reduce<T[]>((sorted, wanted) => sorted.concat(subtitles.filter(item => rank(item) === wanted)), []);
+}
+
 interface PlayerTracksOptions {
   getVideoElement: () => HTMLVideoElement | null;
   getChannel: () => Channel | null;
@@ -160,6 +170,7 @@ export class PlayerTracks {
   // Reads the subtitles muxed into an MKV, which the native pipeline doesn't surface.
   private embeddedProbe: AbortController | null = null;
   private embeddedSubtitles = false;
+  private titleSubtitlesListed = false; // the title's HLS master listed its subtitles
   // undefined: automatic/restored; null: explicit Off or an app-rendered track.
   private manualVodTrack: TextTrack | null | undefined;
   // The file's tracks and the cues they loaded, kept across a reload of the same file.
@@ -215,6 +226,21 @@ export class PlayerTracks {
     if (manifest.subtitles.length) this.applySelfRenderSelection();
     // Re-apply a saved CC choice now the manifest confirms captions exist.
     if (manifest.closedCaptions.length) this.applyNativeSubtitleSelection();
+    if (manifest.titleSubtitles?.length) this.addTitleSubtitles(manifest.titleSubtitles);
+  }
+
+  // The TV plays a title's HLS subtitles without listing them, so they join its
+  // sidecar files.
+  private addTitleSubtitles(subtitles: SidecarSubtitle[]): void {
+    const video = this.options.getVideoElement();
+    if (!video || !this.options.getVod()) return;
+    for (const subtitle of byViewerLanguage(subtitles)) {
+      this.vodTextSidecars.push(subtitle);
+      this.vodSubs.addOnline(video, subtitle);
+    }
+    this.titleSubtitlesListed = true;
+    this.applyNativeSubtitleSelection();
+    this.options.onChanged?.();
   }
 
   attachVod(vod: VodPlayback): void {
@@ -356,6 +382,7 @@ export class PlayerTracks {
     this.embeddedProbe?.abort();
     this.embeddedProbe = null;
     this.embeddedSubtitles = false;
+    this.titleSubtitlesListed = false;
     this.manualVodTrack = undefined;
     this.embeddedAudio = [];
     this.vodSubs.clear();
@@ -1238,12 +1265,16 @@ export class PlayerTracks {
    * manifest — see the manifest handling in PlayerPipeline).
    */
   private subtitleOptions(): SubtitleOption[] {
-    if (this.pipeline.isMseActive()) return this.pipeline.mseSubtitleOptions();
+    if (this.pipeline.isMseActive()) {
+      const options = this.pipeline.mseSubtitleOptions();
+      return this.options.getVod() ? byViewerLanguage(options) : options;
+    }
     // VOD: keep in-container tracks native. Sidecars are synthetic picker
     // options because their reusable addTextTrack renderer must stay hidden.
     if (this.options.getVod()) {
       const list = this.options.getVideoElement()?.textTracks;
-      const native = list
+      // The engine's own copies of listed subtitles would double them, unnamed.
+      const native = list && !this.titleSubtitlesListed
         ? nativeSubtitleOptions(list)
           .filter(option => !this.ownsTextTrack(list[option.index]))
         : [];
