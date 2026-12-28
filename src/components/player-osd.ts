@@ -771,7 +771,7 @@ export class PlayerOsd {
       return html`
         <div class="osd-scrub-thumb" style="width: ${THUMB_WIDTH}px; height: ${THUMB_HEIGHT}px">
           <img class="osd-scrub-image osd-scrub-image--fit" data-key="thumb:${thumb.url}"
-            src="${thumb.url}" alt="">
+            src="${thumb.url}" alt="" decoding="sync">
         </div>
       `;
     }

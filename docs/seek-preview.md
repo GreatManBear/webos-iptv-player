@@ -44,7 +44,8 @@ was hidden does not show it again.
 ## Preview sources
 
 webOS plays through the native video plane, so the app cannot capture frames
-itself. Previews come from images the server already publishes. The player
+itself. Previews come from images the server already publishes, or from the
+key frames an HLS title lists. The player
 tries these sources in order and keeps the first one that serves an image
 (`src/services/seek-preview.ts`):
 
@@ -56,6 +57,13 @@ tries these sources in order and keeps the first one that serves an image
 | HLS image playlist | VOD, catch-up | `#EXT-X-IMAGE-STREAM-INF` in the master playlist, with `#EXT-X-TILES` sprite sheets |
 | DASH thumbnail track | VOD, catch-up | An image `AdaptationSet` with a `thumbnail_tile` descriptor |
 | WebVTT thumbnails | VOD, catch-up | A `seek_preview` URL ending in `.vtt` with no placeholders |
+| HLS key frames | VOD, catch-up | The lightest H.264 `#EXT-X-I-FRAME-STREAM-INF` playlist in the master (`src/services/key-frames.ts`) |
+
+Key frames are read one at a time, a few kilobytes each, and decoded in
+software with WebCodecs, so the TV's video decoder stays with the title. They
+need MPEG-TS pieces and a browser with `VideoDecoder` (Chromium 94, webOS 23,
+and newer); an older TV shows the time bubble only. While a key is held the
+pictures follow it.
 
 A source that fails its first image, or misses three frames in a row, gives
 way to the next. A frame less than a minute old does not count against its

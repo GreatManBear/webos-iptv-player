@@ -2,6 +2,7 @@ import { CONFIG } from '../config';
 import { parseMpdImageTrack } from '../parsers/mpd-manifest';
 import { fetchLimitedText } from '../utils/fetch-helper';
 import { createLogger } from '../utils/logger';
+import { canDecodeKeyFrames, keyFrameAt, KeyFrameFetchError, keyFramePicture, loadKeyFrames, type KeyFrame } from './key-frames';
 
 const log = createLogger('SeekPreview');
 
@@ -26,7 +27,7 @@ export interface SeekPreviewSource {
   live: boolean;
 }
 
-export type SeekPreviewProviderName = 'template' | 'flussonic' | 'nimble' | 'hls' | 'dash' | 'vtt';
+export type SeekPreviewProviderName = 'template' | 'flussonic' | 'nimble' | 'hls' | 'dash' | 'vtt' | 'keyframes';
 
 interface Candidate {
   url: string;
@@ -34,12 +35,18 @@ interface Candidate {
   width: number;   // 0 when only the loaded image knows
   height: number;
   fresh?: boolean; // so close to now that a miss does not count
+  /** Makes the picture; `url` then only names it. */
+  make?: () => Promise<Picture>;
 }
+
+interface Picture { url?: string; width: number; height: number }
 
 interface Provider {
   name: SeekPreviewProviderName;
   init?: (signal: AbortSignal) => Promise<boolean>;
   candidate(t: number): Candidate | null;
+  /** Its frames are cheap enough to follow a held key. */
+  follows?: boolean;
 }
 
 export type ImageLoader = (url: string) => Promise<{ width: number; height: number }>;
@@ -419,6 +426,27 @@ export function buildProviders(source: SeekPreviewSource, now: () => number = Da
       },
     });
   }
+  if (!source.live && isHls(source) && canDecodeKeyFrames()) {
+    let frames: KeyFrame[] = [];
+    add({
+      name: 'keyframes',
+      follows: true,
+      init: async () => {
+        frames = await loadKeyFrames(source.streamUrl);
+        return frames.length > 0;
+      },
+      candidate: t => {
+        const frame = keyFrameAt(frames, t);
+        if (!frame) return null;
+        const candidate: Candidate = { url: `keyframe:${String(frame.start)}`, tile: null, width: 0, height: 0 };
+        candidate.make = () => keyFramePicture(frame, CONFIG.PLAYER.SEEK_PREVIEW_WIDTH).catch((error: unknown) => {
+          candidate.fresh = error instanceof KeyFrameFetchError;
+          throw error;
+        });
+        return candidate;
+      },
+    });
+  }
   return out;
 }
 
@@ -433,7 +461,7 @@ export class SeekPreview {
   private confirmed = false;
   private misses = 0;
   private tried: SeekPreviewProviderName[] = [];
-  private loaded = new Map<string, { width: number; height: number }>();
+  private loaded = new Map<string, Picture>();
   private failed = new Set<string>();
   private wanted: number | null = null;
   private shown: SeekThumbnail | null = null;
@@ -470,10 +498,17 @@ export class SeekPreview {
     this.confirmed = false;
     this.misses = 0;
     this.tried = [];
+    this.loaded.forEach(picture => { if (picture.url) URL.revokeObjectURL(picture.url); });
     this.loaded.clear();
     this.failed.clear();
     this.wanted = null;
     this.shown = null;
+  }
+
+  /** Reads what the pictures need ahead of the first seek. */
+  prepare(): void {
+    const provider = this.provider();
+    if (provider && !this.ready) void this.initProvider(provider);
   }
 
   /** The frame to show for media time `t`: the loaded frame for `t`, else the
@@ -489,11 +524,14 @@ export class SeekPreview {
     if (this.wanted !== t) {
       this.wanted = t;
       const immediate = this.ready ? this.resolveCached(t) : null;
-      if (this.timer) clearTimeout(this.timer);
-      this.timer = null;
+      const follow = !immediate && this.timer && this.ready && this.provider()?.follows;
+      if (this.timer && !follow) {
+        clearTimeout(this.timer);
+        this.timer = null;
+      }
       if (immediate) {
         this.shown = immediate;
-      } else {
+      } else if (!follow) {
         this.timer = setTimeout(() => {
           this.timer = null;
           this.lookup();
@@ -513,9 +551,9 @@ export class SeekPreview {
     return candidate && size ? this.thumbnail(candidate, size) : null;
   }
 
-  private thumbnail(candidate: Candidate, size: { width: number; height: number }): SeekThumbnail {
+  private thumbnail(candidate: Candidate, size: Picture): SeekThumbnail {
     return {
-      url: candidate.url,
+      url: size.url ?? candidate.url,
       tile: candidate.tile,
       width: candidate.width || size.width,
       height: candidate.height || size.height,
@@ -547,8 +585,12 @@ export class SeekPreview {
     const generation = this.generation;
     const index = this.index;
     const stale = () => this.wanted === null || provider.candidate(this.wanted)?.url !== candidate.url;
-    this.loader(candidate.url).then(loadedSize => {
-      if (generation !== this.generation) return;
+    const work: Promise<Picture> = candidate.make ? candidate.make() : this.loader(candidate.url);
+    work.then(loadedSize => {
+      if (generation !== this.generation) {
+        if (loadedSize.url) URL.revokeObjectURL(loadedSize.url);
+        return;
+      }
       this.loading = false;
       if (index !== this.index) return;
       this.loaded.set(candidate.url, loadedSize);
@@ -557,6 +599,8 @@ export class SeekPreview {
         this.confirmed = true;
         log.info('Seek preview source', 'event=seek.preview.source', `source=${provider.name}`);
       }
+      // A held key is past this moment already; its picture still shows the way.
+      if (provider.follows && this.wanted !== null) this.show(this.thumbnail(candidate, loadedSize));
       this.lookup();
     }, () => {
       if (generation !== this.generation) return;
@@ -610,7 +654,7 @@ export class SeekPreview {
     const provider = this.provider();
     if (provider) {
       this.tried.push(provider.name);
-      if (provider.name !== 'hls' && provider.name !== 'dash' || reason !== 'manifest') {
+      if (['hls', 'dash', 'keyframes'].indexOf(provider.name) < 0 || reason !== 'manifest') {
         log.info('Seek preview source failed', 'event=seek.preview.failed',
           `source=${provider.name}`, `reason=${reason}`);
       }
@@ -621,8 +665,10 @@ export class SeekPreview {
     this.misses = 0;
     this.failed.clear();
     this.show(null);
-    if (this.provider()) this.lookup();
-    else log.info('Seek preview unavailable', 'event=seek.preview.exhausted', `tried=${this.tried.join(',')}`);
+    if (this.provider()) {
+      if (this.wanted === null) this.prepare();
+      else this.lookup();
+    } else log.info('Seek preview unavailable', 'event=seek.preview.exhausted', `tried=${this.tried.join(',')}`);
   }
 
   private show(thumbnail: SeekThumbnail | null): void {

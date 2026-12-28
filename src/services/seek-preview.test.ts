@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock, type MockInstance } from 'vitest';
 import { CONFIG } from '../config';
+import * as keyFrames from './key-frames';
 import {
   SeekPreview,
   buildProviders,
@@ -328,6 +329,66 @@ describe('SeekPreview', () => {
       '[SeekPreview] Seek preview source failed event=seek.preview.failed source=nimble reason=image',
       '[SeekPreview] Seek preview unavailable event=seek.preview.exhausted tried=template,nimble,hls',
     ]);
+  });
+
+  describe('from key frames', () => {
+    let made: number[];
+    let revoked: Mock<(url: string) => void>;
+    beforeEach(() => {
+      made = [];
+      revoked = vi.fn<(url: string) => void>();
+      vi.spyOn(URL, 'revokeObjectURL').mockImplementation(revoked);
+      vi.spyOn(keyFrames, 'canDecodeKeyFrames').mockReturnValue(true);
+      vi.spyOn(keyFrames, 'loadKeyFrames').mockResolvedValue(
+        [0, 8, 16, 24].map(start => ({ start, duration: 8, url: 'http://host/a.ts', range: null })));
+      vi.spyOn(keyFrames, 'keyFramePicture').mockImplementation(async frame => {
+        made.push(frame.start);
+        return { url: `blob:${String(frame.start)}`, width: 320, height: 134 };
+      });
+      vi.stubGlobal('fetch', vi.fn(async () => new Response('#EXTM3U')));
+      preview.start(source({ streamUrl: 'http://host/movie/m1.m3u8', utcAt: null }));
+    });
+    afterEach(() => { vi.restoreAllMocks(); });
+    const longSettle = async () => { for (let i = 0; i < 5; i++) await settle(); };
+
+    it('shows the frame at the target once prepared', async () => {
+      preview.prepare();
+      await longSettle();
+      expect(made).toEqual([]);
+      preview.thumbnailAt(10);
+      await longSettle();
+      expect(preview.thumbnailAt(10)).toEqual({ url: 'blob:8', tile: null, width: 320, height: 134 });
+      expect(preview.thumbnailAt(15)?.url).toBe('blob:8');
+      expect(made).toEqual([8]);
+      preview.stop();
+      expect(revoked).toHaveBeenCalledWith('blob:8');
+    });
+
+    it('keeps showing frames while a key is held', async () => {
+      preview.prepare();
+      await longSettle();
+      for (const t of [1, 9, 17]) {
+        preview.thumbnailAt(t);
+        vi.advanceTimersByTime(CONFIG.PLAYER.SEEK_PREVIEW_DEBOUNCE - 70);
+      }
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+      expect(made).toEqual([8, 16]);
+      expect(preview.thumbnailAt(25)?.url).toBe('blob:16');
+    });
+
+    it('survives a server that refuses for a while', async () => {
+      vi.mocked(keyFrames.keyFramePicture).mockRejectedValue(new keyFrames.KeyFrameFetchError('e1'));
+      preview.prepare();
+      await longSettle();
+      for (const t of [1, 9, 17, 25]) {
+        preview.thumbnailAt(t);
+        await longSettle();
+      }
+      vi.mocked(keyFrames.keyFramePicture).mockResolvedValue({ url: 'blob:x', width: 320, height: 134 });
+      preview.thumbnailAt(2);
+      await longSettle();
+      expect(preview.thumbnailAt(2)?.url).toBe('blob:x');
+    });
   });
 });
 

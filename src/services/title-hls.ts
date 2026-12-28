@@ -112,8 +112,9 @@ export function titleHlsConfig(Hls: HlsType, startSeconds: number): Record<strin
     playlistLoadPolicy: patient(20000),
     fragLoadPolicy: patient(120000),
     enableWorker: true,
-    // A TV holds little video in memory; played minutes make room for the next.
-    backBufferLength: 30,
+    // The TV keeps about 40 seconds of 4K in memory: nearly all of it goes to what
+    // comes next, or the engine runs into a full buffer and stops loading.
+    backBufferLength: 8,
     abrEwmaDefaultEstimate: START_ESTIMATE,
     abrBandWidthUpFactor: 0.9,
     // The engine answers from past dropped frames and can call 4K "not smooth"

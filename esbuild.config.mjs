@@ -49,7 +49,9 @@ if (outputIndexHtml === indexHtml) {
   throw new Error('Build could not find the preview library marker in index.html.');
 }
 writeFileSync('dist/index.html', outputIndexHtml);
-cpSync('appinfo.json', 'dist/appinfo.json');
+const onAirOnly = process.env.ON_AIR_ONLY !== '0';
+if (onAirOnly) writeFileSync('dist/appinfo.json', JSON.stringify({ ...appinfo, iconColor: '#0b1020' }, null, 2) + '\n');
+else cpSync('appinfo.json', 'dist/appinfo.json');
 rmSync('dist/resources', { recursive: true, force: true });
 cpSync('resources', 'dist/resources', { recursive: true });
 // Refresh the flex-`gap` fallback; see its header for the cascade rationale.
@@ -58,8 +60,9 @@ const sourceStylesheets = linkedStylesheets(indexHtml, readdirSync('css'), GENER
 writeFileSync(`css/${GENERATED_STYLESHEET}`, generateFlexGapFallback(sourceStylesheets));
 cpSync('css', 'dist/css', { recursive: true });
 transformStylesheets('dist/css');
-cpSync('assets/icon80.png', 'dist/icon.png');
-cpSync('assets/icon130.png', 'dist/largeIcon.png');
+const iconFolder = onAirOnly ? 'assets/onair' : 'assets';
+cpSync(`${iconFolder}/icon80.png`, 'dist/icon.png');
+cpSync(`${iconFolder}/icon130.png`, 'dist/largeIcon.png');
 cpSync('assets/group-icons', 'dist/assets/group-icons', { recursive: true });
 cpSync('assets/icons', 'dist/assets/icons', { recursive: true });
 

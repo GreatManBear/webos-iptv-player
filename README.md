@@ -45,7 +45,8 @@ Every name and picture above is invented; `scripts/generate-onair-screenshots.mj
 | Sections | Live, Guide, Movies, Series | Movies, TV Shows, Sports Live, Sports VOD, Live TV, Guide, Recent |
 | Browsing while watching | Live preview beside the channel list | A corner picture on every page, which moves into the Guide's window |
 | Up and Down while watching | Change the channel | Show the player bar; the channel keys change the channel |
-| Movies and episodes in HLS | The TV's own player | hls.js, for streams whose separate audio the TV's player cannot follow; they start in the best version |
+| Movies and episodes in HLS | The TV's own player | hls.js, for streams whose separate audio the TV's player cannot follow; they start in the best version, go a step down when the connection or the TV cannot keep up, and climb back |
+| Previews on the seek bar | When the server publishes thumbnails | Also from the stream's own key frames, for movies and episodes |
 | Channels with several copies | - | The sharpest copy the service marks |
 | Posters | Full size | Small copies made on the TV, so long pages stay quick |
 | Look | Midnight theme | OLED Blue Cards: true black, no large background pictures |
@@ -127,7 +128,7 @@ There is no ready-made package here. To put it on a TV, see [Build & Install to 
 - **Continue Watching & Watchlist management** — remove individual titles, clear a whole list, or clear a movie's saved progress from its details page
 - **Automatic VOD queues** — continue through series episodes or remaining Watchlist movies, removing completed titles from the Watchlist; choose when the Up Next countdown appears or turn autoplay off, and use the playback controls or CH−/CH+ to jump to the previous or next episode
 - **Catch-up & Live DVR** — replay past programs, start the program on air over from its archive, and pause / rewind / return to the live edge on live streams; M3U catch-up supports the `default`, `append`, `shift`, `archive`, `timeshift`, `vod` (XMLTV `catchup-id`), Flussonic, and Xtream (`xc`) formats ([details](docs/catchup-formats.md))
-- **Seek-bar previews** — press or hold Left/Right to move a seek target in steps that grow while held, then seek once; the bubble shows a preview frame when the server publishes thumbnails (OTT Navigator `seek_preview`, Flussonic, Nimble, HLS/DASH image tracks) ([details](docs/seek-preview.md))
+- **Seek-bar previews** — press or hold Left/Right to move a seek target in steps that grow while held, then seek once; the bubble shows a preview frame when the server publishes thumbnails (OTT Navigator `seek_preview`, Flussonic, Nimble, HLS/DASH image tracks, HLS key frames) ([details](docs/seek-preview.md))
 - **Parental controls** — lock Live TV groups, movie and series categories, or individual titles with a PIN, with adult groups suggested for locking; locked content can stay listed with a lock or be hidden, and you choose when the PIN is asked again
 
 **Playback**

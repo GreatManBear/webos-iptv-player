@@ -1,6 +1,7 @@
 import type { AudioOption, HeaderPlayback, ManifestAudio, ManifestClosedCaption, ManifestSubtitle, SidecarSubtitle, SubtitleOption } from '../types';
 import { CONFIG } from '../config';
 import { listStreamUrl } from '../services/list-catalog';
+import { SmoothPicture } from '../services/smooth-picture';
 import { loadTitleHls, titleHlsConfig } from '../services/title-hls';
 import { isOnAirUrl, resolveOnAirStream } from '../services/onair-bridge';
 import { getCachedStreamMime, setCachedStreamMime } from '../services/idb-cache';
@@ -1287,6 +1288,8 @@ export class PlayerPipeline {
   }
 
   private destroyLoaders(): void {
+    this.smooth?.destroy();
+    this.smooth = null;
     this.nativeAudio.reset();
     this.msePending = false;
     if (this.luna) {
@@ -2059,6 +2062,8 @@ export class PlayerPipeline {
     });
   }
 
+  private smooth: SmoothPicture | null = null;
+
   private loadTitle(url: string, token: number, startSeconds: number): void {
     this.msePending = true;
     log.info('Selected hls.js playback', 'event=playback.path.hls',
@@ -2138,6 +2143,10 @@ export class PlayerPipeline {
       });
       // A good fragment played: the stream recovered, so refill the retry budget.
       hls.on(Hls.Events.FRAG_BUFFERED, () => { this.hlsRecoveries = 0; });
+      // A size the viewer chose stays.
+      if (title && (rule.kind === 'auto' || rule.kind === 'highest')) {
+        this.smooth = new SmoothPicture(hls, this.videoEl, this.callbacks.playbackLabel(loadToken));
+      }
       // Bounded recovery: retry transient network/media errors (and rotating-URL
       // re-fetches) a few times, but give up on a genuinely dead stream so it
       // zaps to the next channel instead of retrying forever.
@@ -2146,6 +2155,7 @@ export class PlayerPipeline {
         log.warn('hls.js error', 'event=playback.hls.error',
           this.callbacks.playbackLabel(loadToken),
           { type: data.type, details: data.details, fatal: data.fatal });
+        if (data.details === 'bufferStalledError') this.smooth?.stalled();
         if (!data.fatal) return;
         if (this.hlsRecoveries >= CONFIG.PLAYER.HLS_MAX_RECOVERIES) {
           this.callbacks.onError();

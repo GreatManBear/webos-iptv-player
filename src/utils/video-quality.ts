@@ -1,4 +1,4 @@
-import type { StreamVariant } from './stream-info';
+import { nominalHeight, type StreamVariant } from './stream-info';
 
 // The Video quality setting. webOS takes it as mediaOption
 // option.adaptiveStreaming.bps (start/minimum/maximum). webOS 25 starts on the
@@ -130,7 +130,7 @@ export function tierIndex(rule: QualityRule, tiers: readonly QualityTier[]): num
   });
   if (best >= 0) return best;
   for (let index = tiers.length - 1; index >= 0; index--) {
-    if (tiers[index].height && tiers[index].height <= rule.height) return index;
+    if (tiers[index].height && nominalHeight(tiers[index].width, tiers[index].height) <= rule.height) return index;
   }
   return 0;
 }
@@ -165,7 +165,7 @@ export function bpsOption(rule: QualityRule, tiers: readonly QualityTier[]): Bps
   if (rule.kind === 'max') {
     let k = -1;
     tiers.forEach((tier, index) => {
-      if (!tier.height || tier.height <= rule.height) k = index;
+      if (!tier.height || nominalHeight(tier.width, tier.height) <= rule.height) k = index;
     });
     if (k < 0) k = 0;
     return range(undefined, upper(tiers, k));
