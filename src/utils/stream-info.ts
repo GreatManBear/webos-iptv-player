@@ -39,7 +39,9 @@ export function nominalHeight(width: number, height: number): number {
   const wide = width * 9 / 16;
   const full = height && wide > height ? wide : height;
   // Encoders also trim or add a few lines and columns.
-  return STANDARD_HEIGHTS.find(standard => Math.abs(full - standard) <= standard * 0.02) ?? Math.round(full);
+  const near = (value: number) => STANDARD_HEIGHTS.find(standard => Math.abs(value - standard) <= standard * 0.02);
+  // A cinema or ultrawide size, such as 2048x1080, goes by its height.
+  return near(full) ?? near(height) ?? Math.round(full);
 }
 
 // Resolution tier by nominal height. 0/falsy → null (resolution not known yet).

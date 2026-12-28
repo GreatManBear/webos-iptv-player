@@ -23,6 +23,13 @@ describe('nominalHeight', () => {
   });
 });
 
+describe('nominalHeight of a wider standard size', () => {
+  it('keeps the height', () => {
+    const sizes = [[4096, 2160], [3440, 1440], [2048, 1080], [1998, 1080]];
+    expect(sizes.map(([w, h]) => nominalHeight(w, h))).toEqual([2160, 1440, 1080, 1080]);
+  });
+});
+
 describe('resolutionBadge', () => {
   it('tiers by height', () => {
     expect(resolutionBadge(2160)).toEqual({ label: '4K', tier: 'uhd' });
