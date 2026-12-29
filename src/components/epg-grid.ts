@@ -48,7 +48,9 @@ import { TimelineView } from './epg-timeline-view';
 import { ChannelLogoLoader } from './channel-logo-loader';
 import { rankByName } from '../utils/channel-search';
 import { CONFIG } from '../config';
-import { bellIcon, CHEVRON_LEFT_ICON, CHEVRON_RIGHT_ICON, REPLAY_ICON, SEARCH_ICON } from './icons';
+import { bellIcon, CHEVRON_DOWN, CHEVRON_LEFT_ICON, CHEVRON_RIGHT_ICON, CHEVRON_UP, FULLSCREEN_ICON, REPLAY_ICON, SEARCH_ICON } from './icons';
+import { ChannelKeypad } from './channel-keypad';
+import { nowPlayingBar } from './now-playing-bar';
 import { clickHint, okHint } from './key-hints';
 import { liveSource, ProgramTranslation, programDescription, programTitleLabel, programView, translateHint, type TranslationItem } from './program-translation';
 import { channelLockBadge, channelLockState } from './parental-badge';
@@ -82,6 +84,8 @@ const KEY_SELECTORS: Record<string, string> = {
   'filter:group': '.epg-group-button',
   'filter:search': '.epg-search-wrap',
   legend: '.epg-reminder-entry',
+  window: '.epg-preview-slot',
+  tool: '[data-epg-tool="%"]',
   tl: '.epg-tl-focus',
 };
 
@@ -111,7 +115,16 @@ function archiveDecides(channel: Channel, prog: Programme): boolean {
     && (!!prog.catchupId || !catchupNeedsId(channel));
 }
 
-type FocusCol = 'playlists' | 'filters' | 'channels' | 'dates' | 'legend' | 'programmes' | 'timeline';
+type FocusCol = 'playlists' | 'filters' | 'channels' | 'dates' | 'legend' | 'programmes' | 'timeline' | 'window' | 'tools';
+
+// Beside the picture window: a channel by its number, and a page of channels up or down.
+const TOOLS = ['number', 'page-up', 'page-down'] as const;
+
+// Up or Down held on the rows of the guide with a picture: the longer, the faster.
+const HOLD_GAP_MS = 250;      // presses further apart are single ones
+const HOLD_FASTER_MS = 700;
+const HOLD_FASTER_ROWS = 3;
+const HOLD_PAGES_MS = 2200;
 type FilterFocus = 'group' | 'search';
 type VisibleChannel = { channel: Channel; globalIndex: number };
 type GroupOption = { id: ChannelGroupId; label: string; count: number };
@@ -146,6 +159,16 @@ export class EpgGrid {
   private onManageReminders?: () => void;
   // The picture window's channel, on the guide that has one.
   private readonly preview?: () => LivePlaybackSnapshot | null;
+  /** Fills the screen with what the window shows; false when it is empty. */
+  private readonly onPreviewOpen?: () => boolean;
+  private readonly keypad = new ChannelKeypad({
+    nameOf: number => this.channelNumbered(number)?.name ?? null,
+    max: () => PlaylistService.channels.length,
+    onGo: (number) => { this.goToChannel(number); },
+  });
+  private toolFocus = 0;
+  private playingKey = '';
+  private hold: { dir: Action; since: number; last: number } | null = null;
   private selectedChannelIdx = 0;
   private selectedPlaylist = '';
   private playlistFocusIdx = 0;
@@ -277,12 +300,14 @@ export class EpgGrid {
     onRevealTabBar?: () => void,
     onManageReminders?: () => void,
     preview?: () => LivePlaybackSnapshot | null,
+    onPreviewOpen?: () => boolean,
   ) {
     this.container = container;
     this.onChannelSelect = onChannelSelect;
     this.onRevealTabBar = onRevealTabBar;
     this.onManageReminders = onManageReminders;
     this.preview = preview;
+    this.onPreviewOpen = onPreviewOpen;
     this.focusScope = Focus.register({
       id: 'guide.grid',
       mode: () => this.layout,
@@ -399,7 +424,19 @@ export class EpgGrid {
 
   /** What the picture window plays, or how that goes, changed. */
   refreshPreview(): void {
-    if (this.preview && this.timelineLayout && inShownView(this.container)) this.refreshTimelineDetail();
+    if (!this.preview || !this.timelineLayout || !inShownView(this.container)) return;
+    this.refreshTimelineDetail();
+    if (this.syncPlaying()) this.requestTimelineFrame();
+  }
+
+  // The rows mark the channel that plays; true when that is another one now.
+  private syncPlaying(): boolean {
+    const playing = this.preview?.();
+    const key = playing ? channelExactStreamIdentity(playing.channel) : '';
+    if (key === this.playingKey) return false;
+    this.playingKey = key;
+    this.timelineMarksRev++;
+    return true;
   }
 
   focusReminderEntry(): void {
@@ -1057,7 +1094,8 @@ export class EpgGrid {
       rowCount: () => this.timelineRows().length,
       row: (index) => {
         const item = this.timelineRows()[index];
-        return { number: item.globalIndex + 1, name: item.channel.name, lock: channelLockState(item.channel) };
+        const playing = !!this.playingKey && channelExactStreamIdentity(item.channel) === this.playingKey;
+        return { number: item.globalIndex + 1, name: item.channel.name, lock: channelLockState(item.channel), playing };
       },
       programmes: (index, from, to) => {
         const item = this.timelineRows()[index];
@@ -1165,6 +1203,7 @@ export class EpgGrid {
       this.focusCol = 'filters';
       this.filterFocus = 'group';
     }
+    this.syncPlaying();
     this.applyTimelineStyle();
     this.timeline.setHeight(this.timelineViewHeight());
     const rowIndex = rows.findIndex(item => item.globalIndex === this.selectedChannelIdx);
@@ -1399,22 +1438,36 @@ export class EpgGrid {
     }
     morph(detail, this.infoMarkup());
     const slot = this.previewSlot;
-    if (slot) morph(slot, this.slotMarkup());
+    if (!slot) return;
+    slot.classList.toggle('is-playing', !!this.preview());
+    morph(slot, this.slotMarkup());
   }
 
   // Above the rows: the picture window, the focused program, and the filters.
   private previewTopMarkup(groups: GroupOption[], groupRange: VirtualRange): Safe {
     return html`
       <div class="epg-top">
-        <div class="epg-preview-slot" data-key="epg-preview">${this.slotMarkup()}</div>
+        <div class="epg-preview-slot${this.preview?.() ? ' is-playing' : ''}" data-key="epg-preview" data-epg-window data-hover-target>${this.slotMarkup()}</div>
         <div class="epg-tl-detail epg-info">${this.infoMarkup()}</div>
         <div class="epg-side">
           <div class="epg-filter-bar epg-tl-filters">
             ${this.groupControlMarkup(groups, groupRange)}
             ${this.searchBoxMarkup()}
           </div>
+          ${this.toolsMarkup()}
           ${this.legendMarkup()}
         </div>
+      </div>`;
+  }
+
+  private toolsMarkup(): Safe {
+    const icons = { 'page-up': CHEVRON_UP, 'page-down': CHEVRON_DOWN };
+    return html`
+      <div class="epg-tools">
+        ${TOOLS.map(tool => tool === 'number'
+    ? html`<button type="button" class="epg-filter-control epg-tool" data-key="tool-number" data-epg-tool="number" data-hover-target><b>123</b><span>${t('epg.goToChannel')}</span></button>`
+    : html`<button type="button" class="epg-filter-control epg-tool epg-tool-page" data-key="tool-${tool}" data-epg-tool="${tool}" data-hover-target
+            aria-label="${t(tool === 'page-up' ? 'epg.pageUp' : 'epg.pageDown')}">${raw(icons[tool])}</button>`)}
       </div>`;
   }
 
@@ -1427,7 +1480,8 @@ export class EpgGrid {
       : playing.status === 'error' ? playing.failure ?? t('player.streamError') : '';
     return html`
       ${message ? html`<div class="epg-preview-idle">${message}</div>` : ''}
-      <div class="epg-preview-name">${playing.channel.name}</div>`;
+      ${nowPlayingBar(playing.channel.name, playing.channel)}
+      <div class="epg-preview-open">${raw(FULLSCREEN_ICON)}<span>${t('preview.fullScreen')}</span></div>`;
   }
 
   private infoMarkup(): Safe {
@@ -1441,10 +1495,11 @@ export class EpgGrid {
     const now = Date.now();
     const live = !p || (p.start.getTime() <= now && now < p.stop.getTime());
     const ok = !keys ? null : live ? t(open ? 'preview.fullScreen' : 'reminder.watchNow') : this.programmeOkLabel(item.channel, p);
+    const channel = html`<div class="epg-info-channel"><span class="epg-info-number">${String(item.globalIndex + 1)}</span>${item.channel.name}</div>`;
     const hint = ok ? html`<div class="epg-info-hint">${okHint(ok)}</div>` : '';
     if (!p) {
       return html`
-        <div class="epg-info-channel">${item.channel.name}</div>
+        ${channel}
         <div class="epg-info-title epg-info-none">${t('epg.noInfo')}</div>
         ${hint}`;
     }
@@ -1453,7 +1508,7 @@ export class EpgGrid {
     const view = programView(liveSource(item.channel), p);
     const day = formatDayLabel(p.start);
     return html`
-      <div class="epg-info-channel">${item.channel.name}</div>
+      ${channel}
       <div class="epg-info-title">${view.title}</div>
       <div class="epg-info-when">
         ${live ? liveBadge() : start > now ? raw(bellIcon(this.hasReminder(item.channel, start))) : ''}
@@ -1744,6 +1799,70 @@ export class EpgGrid {
     this.onChannelSelect(this.selectedChannelIdx, undefined, this.currentScope());
   }
 
+  private closeGroupMenu(): void {
+    if (!this.groupOpen) return;
+    this.groupOpen = false;
+    this.render();
+  }
+
+  // The picture window: what plays there fills the screen; empty, it plays the row's channel.
+  private openWindow(): void {
+    if (!this.onPreviewOpen?.()) this.playChannelLive();
+  }
+
+  private useTool(index: number): void {
+    const tool = TOOLS[index];
+    if (tool === 'number') {
+      this.keypad.show();
+      return;
+    }
+    const rows = this.timeline.pageRows;
+    const animate = document.documentElement.getAttribute('data-animation') === 'full';
+    if (this.timeline.moveRows(tool === 'page-up' ? -rows : rows, animate) === 'moved') this.afterTimelineMove();
+  }
+
+  private channelNumbered(number: number): Channel | undefined {
+    return PlaylistService.channels[number - 1];
+  }
+
+  /** The row of the channel with this number, also when a group or a search left it out. */
+  goToChannel(number: number): void {
+    const listed = (): boolean => this.getVisibleChannels().some(item => item.globalIndex === number - 1);
+    if (!this.channelNumbered(number)) {
+      showToast(t('epg.noSuchChannel'));
+      return;
+    }
+    if (!listed()) {
+      this.channelSearchGeneration++;
+      this.channelSearchPending = false;
+      this.searchQuery = '';
+      this.selectPlaylist('');
+    }
+    if (!listed()) {
+      showToast(t('epg.noSuchChannel'));
+      this.render();
+      return;
+    }
+    this.selectedChannelIdx = number - 1;
+    this.focusCol = 'timeline';
+    this.render();
+    this.paint('key');
+  }
+
+  // Rows a press of Up or Down steps over: more the longer the key is held.
+  private heldRows(action: Action): number {
+    const now = performance.now();
+    const held = this.hold;
+    if (!held || held.dir !== action || now - held.last > HOLD_GAP_MS) {
+      this.hold = { dir: action, since: now, last: now };
+      return 1;
+    }
+    held.last = now;
+    const time = now - held.since;
+    if (time < HOLD_FASTER_MS) return 1;
+    return time < HOLD_PAGES_MS ? HOLD_FASTER_ROWS : this.timeline.pageRows;
+  }
+
   // After the wheel moved the focus, a resting pointer's jitter must not
   // take it back; only a real move hit-tests again.
   private hoverTimeline(clientX: number, clientY: number): void {
@@ -1773,10 +1892,14 @@ export class EpgGrid {
       const dir = TIMELINE_MOVES[action];
       if (!dir) return;
       const animate = document.documentElement.getAttribute('data-animation') === 'full';
-      const result: MoveResult = this.timeline.move(dir, animate);
+      const rows = this.preview && (dir === 'up' || dir === 'down') ? this.heldRows(action) : 1;
+      // A long hold stops at the first row instead of running on into the tabs.
+      const result: MoveResult = rows > 1
+        ? this.timeline.moveRows(dir === 'up' ? -rows : rows, animate) : this.timeline.move(dir, animate);
       if (result === 'none') return;
       if (result === 'leave-up') {
-        this.focusCol = 'filters';
+        this.focusCol = this.preview ? 'tools' : 'filters';
+        this.toolFocus = 0;
         this.filterFocus = 'group';
         this.render();
         return;
@@ -1784,6 +1907,7 @@ export class EpgGrid {
       this.afterTimelineMove();
       return;
     }
+    if (this.preview && this.actBesideWindow(action)) return;
     const tabs = PlaylistService.playlistTabs;
     const showTabs = tabs.length > 1;
     const tabIds = ['', ...tabs.map(tab => tab.id)];
@@ -1840,6 +1964,38 @@ export class EpgGrid {
         }
         break;
     }
+  }
+
+  // The guide with a picture: the window on the left; the filters, the tools,
+  // and the reminders below each other on the right. False for a key that does
+  // here what it does in the other layout.
+  private actBesideWindow(action: Action): boolean {
+    const col = this.focusCol;
+    if (action === 'channel_up' || action === 'channel_down') {
+      this.useTool(TOOLS.indexOf(action === 'channel_up' ? 'page-up' : 'page-down'));
+      return true;
+    }
+    if (action === 'select') {
+      if (col === 'window') this.openWindow();
+      else if (col === 'tools') this.useTool(this.toolFocus);
+      else return false;
+      return true;
+    }
+    if (action === 'left' && ((col === 'filters' && this.filterFocus === 'group')
+        || (col === 'tools' && this.toolFocus === 0) || col === 'legend')) this.focusCol = 'window';
+    else if (action === 'right' && col === 'window') this.focusCol = 'tools';
+    else if (action === 'right' && col === 'filters' && this.filterFocus === 'search') return true;
+    else if (col === 'tools' && action === 'left') this.toolFocus--;
+    else if (col === 'tools' && action === 'right') this.toolFocus = Math.min(TOOLS.length - 1, this.toolFocus + 1);
+    else if (action === 'down' && col === 'filters') this.focusCol = 'tools';
+    else if (action === 'down' && col === 'tools') this.focusCol = 'legend';
+    else if (action === 'up' && col === 'tools') {
+      this.focusCol = 'filters';
+      this.filterFocus = 'group';
+    } else if (action === 'up' && col === 'legend') this.focusCol = 'tools';
+    else return false;
+    this.render();
+    return true;
   }
 
   private playlistTabsMarkup(tabs: typeof PlaylistService.playlistTabs): Safe {
@@ -2014,6 +2170,19 @@ export class EpgGrid {
         this.paint('pointer');
         // Chromium 53 outlines a clicked button beside the app's ring.
         now.blur();
+        return;
+      }
+      if (target.closest('[data-epg-window]')) {
+        this.closeGroupMenu();
+        this.openWindow();
+        return;
+      }
+      const tool = target.closest<HTMLElement>('[data-epg-tool]');
+      if (tool) {
+        this.closeGroupMenu();
+        this.useTool(TOOLS.findIndex(name => name === tool.dataset.epgTool));
+        // Chromium 53 outlines a clicked button beside the app's ring.
+        tool.blur();
         return;
       }
       // A held pane still shows the previous channel; show the right one first.
@@ -2265,6 +2434,8 @@ export class EpgGrid {
         return this.selectedChannelIdx >= 0 ? `channel:${String(this.selectedChannelIdx)}` : null;
       case 'dates': return this.dateCount ? `day:${String(this.selectedDay)}` : null;
       case 'legend': return 'legend';
+      case 'window': return 'window';
+      case 'tools': return `tool:${TOOLS[this.toolFocus]}`;
       case 'programmes':
         return this.focusProg < this.programmeCount ? `prog:${String(this.focusProg)}` : null;
       case 'timeline':
@@ -2619,6 +2790,7 @@ export class EpgGrid {
   }
 
   leaveView(): void {
+    this.keypad.hide();
     this.cancelTimelineFrame();
     this.logos.cancel();
     this.timelineView.cancelLogos();
@@ -2673,7 +2845,11 @@ export class EpgGrid {
     if (hints) morph(hints, this.hintsMarkup());
   }
 
-  private act(action: Action, _event?: NumberEvent): void {
+  private act(action: Action, event?: NumberEvent): void {
+    if (action === 'number') {
+      if (this.preview && event && !this.groupOpen) this.goToChannel(event.number);
+      return;
+    }
     const settling = !this.timelineLayout && this.focusCol === 'channels'
       && (action === 'up' || action === 'down' || action === 'channel_up' || action === 'channel_down');
     // OK tunes the channel at once; a pane rendered first would only delay it.

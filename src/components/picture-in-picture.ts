@@ -2,6 +2,7 @@ import { t } from '../i18n';
 import { html } from '../utils/dom';
 import { createLogger } from '../utils/logger';
 import { morph } from '../utils/morph';
+import { nowPlayingBar } from './now-playing-bar';
 import type { Player } from './player';
 import { PlayerPresentation } from './player-presentation';
 
@@ -175,7 +176,7 @@ export class PictureInPicture {
       : live?.status === 'buffering' ? t('preview.connecting') : '';
     morph(this.frame, html`
       ${message ? html`<div class="pip-message">${message}</div>` : ''}
-      ${this.docked ? html`<div class="epg-preview-name">${this.options.player.playingName()}</div>` : ''}
+      ${this.docked ? nowPlayingBar(this.options.player.playingName(), live?.channel ?? null) : ''}
       ${this.hint ? html`<div class="pip-hint"><span class="edit-key key-back">${t('common.back')}</span>${t('preview.fullScreen')}</div>` : ''}`);
   }
 

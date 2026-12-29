@@ -387,6 +387,19 @@ describe('PlayerOsd', () => {
     expect(container.querySelector('.osd-message')?.textContent).toBe('Resyncing');
   });
 
+  it('gives the seek picture the shape of the video', () => {
+    const frame = (width: number, height: number): string => {
+      state = snapshot({ playback: playback(600, 60), vodTitle: 'Video 1',
+        scrub: { fraction: 0.25, target: 150, delta: 90, behindLive: null, thumbnail: { url: 'blob:a', tile: null, width, height } } });
+      osd.show();
+      const { style } = container.querySelector<HTMLElement>('.osd-scrub-thumb')!;
+      return `${style.width} ${style.height}`;
+    };
+    expect(frame(432, 180)).toBe('432px 180px');
+    expect(frame(320, 180)).toBe('320px 180px');
+    expect(frame(240, 180)).toBe('240px 180px');
+  });
+
   it('marks a pending seek target with its time, jump, and preview tile', () => {
     state = snapshot({ playback: playback(600, 60), vodTitle: 'Video 1' });
     osd.show();

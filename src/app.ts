@@ -290,6 +290,7 @@ class App {
       () => this.leaveUp(),
       () => this.openReminderManager('epg'),
       CONFIG.ON_AIR_ONLY ? () => this.guidePreview?.state ?? null : undefined,
+      () => (this.pip?.active ? this.expandPip() : !!this.guidePreview?.open()),
     );
     this.reminderManager = new ReminderManager(this.views.reminders, () => {
       if (this.reminderManagerOrigin === 'epg') {
@@ -2156,9 +2157,9 @@ class App {
     if (currentView === 'player' && this.player.handleOsdKey(action)) return;
 
     // Direct channel entry: echo the digits while KeyHandler buffers them, in
-    // the two views that act on them (the guide and prompts ignore numbers).
+    // the views that act on them (prompts and the other guide ignore numbers).
     if (action === 'number_input') {
-      if (currentView === 'channels' || currentView === 'player') {
+      if (currentView === 'channels' || currentView === 'player' || (CONFIG.ON_AIR_ONLY && currentView === 'epg')) {
         showNumberEntry(event?.digits ?? '');
       }
       return;

@@ -3,6 +3,7 @@ import {
   canDecodeKeyFrames, h264Codec, keyFrameAt, KeyFrameFetchError, keyFramePicture, loadKeyFrames,
   parseKeyFramePlaylist, pickKeyFramePlaylist, videoFromTs,
 } from './key-frames';
+import { TitleBars } from '../utils/picture-fit';
 
 const MASTER = [
   '#EXTM3U',
@@ -77,10 +78,10 @@ describe('key frames', () => {
     const frame = { start: 0, duration: 8, url: 'http://host/a.ts', range: { offset: 188, length: 940 } };
     const fetched = vi.fn(async () => new Response('', { status: 503 }));
     vi.stubGlobal('fetch', fetched);
-    await expect(keyFramePicture(frame, 320)).rejects.toBeInstanceOf(KeyFrameFetchError);
+    await expect(keyFramePicture(frame, new TitleBars())).rejects.toBeInstanceOf(KeyFrameFetchError);
     expect(fetched.mock.calls[0]).toMatchObject(['http://host/a.ts', { headers: { Range: 'bytes=188-1127' } }]);
     vi.stubGlobal('fetch', vi.fn(async () => new Response(new Uint8Array(188), { status: 206 })));
-    await expect(keyFramePicture(frame, 320)).rejects.toThrow('codec');
+    await expect(keyFramePicture(frame, new TitleBars())).rejects.toThrow('codec');
   });
 
   it('is off where the browser cannot decode single frames', () => {

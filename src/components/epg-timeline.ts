@@ -20,6 +20,8 @@ export interface TimelineRow {
   name: string;
   // Behind the parental PIN, or open while an unlock session lasts.
   lock: 'locked' | 'unlocked' | null;
+  /** The picture window plays this channel. */
+  playing?: boolean;
 }
 
 export interface CellMarks {
@@ -476,6 +478,16 @@ export class GuideTimeline {
   private maxScroll(): number {
     const rowsH = this.height - this.rulerH;
     return Math.max(0, Math.ceil((this.source.rowCount() * this.rowH - rowsH) / this.rowH) * this.rowH);
+  }
+
+  /** Several rows at once, stopping at the first and the last. */
+  moveRows(delta: number, animate: boolean): MoveResult {
+    return this.source.rowCount() ? this.stepRow(delta, animate) : 'none';
+  }
+
+  /** The rows a page steps over. */
+  get pageRows(): number {
+    return Math.max(1, this.visibleRows() - 1);
   }
 
   private stepRow(delta: number, animate: boolean): MoveResult {

@@ -150,7 +150,7 @@ function textOf(parent: Element): Text {
 }
 
 function boundKey(label: TimelineRow): string {
-  return `${label.number}|${label.name}|${label.lock ?? ''}`;
+  return `${label.number}|${label.name}|${label.lock ?? ''}|${label.playing ? 'playing' : ''}`;
 }
 
 function setText(node: Text, value: string): void {
@@ -502,6 +502,7 @@ export class TimelineView {
     node.el.style.top = `${index * this.rowH}px`;
     node.el.dataset.logoRow = String(index);
     node.bound = boundKey(label);
+    node.el.className = label.playing ? 'tl-row is-playing' : 'tl-row';
     setText(node.numText, String(label.number));
     this.setLock(node, label.lock);
     setText(node.nameText, this.fit(this.fonts.name, label.name, this.nameW - (label.lock ? this.lockW : 0)));

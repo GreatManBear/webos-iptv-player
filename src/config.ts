@@ -129,6 +129,8 @@ export const CONFIG = {
     TS_SEEK_CHECK_SECS: 3, // a promoted .ts seek that snaps back within this never moved the file
     MOVIE_FILE_RESUME_MAX_ITEMS: 50,       // resume points kept for playlist movie files
     SEEK_PREVIEW_WIDTH: 320,    // px; the seek-bar preview frame (and the thumbnail size we ask servers for)
+    SEEK_PREVIEW_MAX_WIDTH: 440, // px; a wide film gets a wider frame of the same height
+    SEEK_PREVIEW_HEIGHT: 180,
     SEEK_PREVIEW_DEBOUNCE: 150, // ms between preview image requests while the target moves
     SEEK_PREVIEW_FETCH_TIMEOUT: 8000, // ms for a thumbnail manifest or sidecar
     SUBTITLE_FETCH_TIMEOUT: 10000, // ms for one self-rendered subtitle playlist or segment

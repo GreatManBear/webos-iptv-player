@@ -8,7 +8,7 @@ test.skip(process.env.ON_AIR_ONLY === '0', 'needs the On Air Hub build');
 const PEOPLE = ['Ana', 'Ben', 'Cleo', 'Dan', 'Eve'];
 const poster = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
 
-async function setup(page: Page, saved = 'account'): Promise<string[]> {
+async function setup(page: Page, saved = 'account', channelCount = 2): Promise<string[]> {
   const requests: string[] = [];
   await page.route('https://easy-play.cc/**', async (route) => {
     const request = route.request();
@@ -25,7 +25,8 @@ async function setup(page: Page, saved = 'account'): Promise<string[]> {
       '/login': { token: 'test-token' },
       '/profiles': PEOPLE.map((name, i) => ({ profile_number: i + 1, name })),
       '/info/livetv/categories': [{ id: 1, name: 'News' }],
-      '/info/livetv/categories/1/0/200': [{ id: 11, name: 'Channel One', logo: poster }, { id: 12, name: 'Channel Two', logo: poster }],
+      '/info/livetv/categories/1/0/200': [{ id: 11, name: 'Channel One', logo: poster }, { id: 12, name: 'Channel Two', logo: poster },
+        ...Array.from({ length: channelCount - 2 }, (_, i) => ({ id: 13 + i, name: `Extra ${String(i + 3)}`, logo: poster }))],
       '/info/movies/categories/0/100': [{ id: 5, name: 'Popular' }],
       '/info/movies/items/5/0/100': { id: 5, infos: [movie] },
       '/info/movies/tt1': [movie],
@@ -228,7 +229,10 @@ test('the guide plays in its window, then full screen, and Back returns to the g
   await expect(view).toContainText('Channel One');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
-  await expect(page.locator('.epg-preview-slot')).toHaveText('Channel One');
+  const slot = page.locator('.epg-preview-slot');
+  await expect(slot.locator('.epg-playing-label')).toHaveText('Now playing');
+  await expect(slot.locator('.epg-playing-name')).toHaveText('1Channel One');
+  await expect(page.locator('.tl-row.is-playing')).toHaveText(/Channel One/);
   await expect(page.locator('#view-player')).toBeHidden();
   await page.waitForTimeout(500);
   await page.keyboard.press('Enter');
@@ -236,6 +240,117 @@ test('the guide plays in its window, then full screen, and Back returns to the g
   await page.keyboard.press('Escape'); // hides the info bar
   await page.keyboard.press('Escape');
   await expect(view).toBeVisible();
+});
+
+test('a click on the guide’s picture fills the screen, whatever row is lit, and so does OK on it', async ({ page }) => {
+  await fakePlayback(page);
+  await setup(page, 'account', 40);
+  await signInAsAna(page);
+  await page.locator('[data-section="epg"]').click();
+  const slot = page.locator('.epg-preview-slot');
+  const player = page.locator('#view-player');
+  await expect(page.locator('#view-epg')).toContainText('Channel One');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(slot).toContainText('Channel One');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await expect(page.locator('.epg-info-channel')).toHaveText('3Extra 3');
+  // The picture's own bar and mark stay with the channel that plays.
+  await expect(slot.locator('.epg-playing-name')).toHaveText('1Channel One');
+  await expect(slot).toHaveClass(/is-playing/);
+  await expect(page.locator('.tl-row.is-playing')).toHaveText(/Channel One/);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: 'test-output/onair-guide.png' });
+  await slot.click();
+  await expect(player).toBeVisible();
+  await expect(player).toContainText('Channel One');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#view-epg')).toBeVisible();
+  await expect(page.locator('.tl-row.is-playing')).toHaveText(/Channel One/);
+  // With the arrows: up to the tools, left to the picture.
+  await page.keyboard.press('ArrowUp');
+  await expect(page.locator('[data-epg-tool="number"]')).toHaveClass(/focused/);
+  await page.keyboard.press('ArrowLeft');
+  await expect(slot).toHaveClass(/focused/);
+  await page.screenshot({ path: 'test-output/onair-guide-window.png' });
+  await page.keyboard.press('Enter');
+  await expect(player).toBeVisible();
+});
+
+test('the guide goes to a channel by its number, and moves by pages', async ({ page }) => {
+  await fakePlayback(page);
+  await setup(page, 'account', 120);
+  await signInAsAna(page);
+  await page.locator('[data-section="epg"]').click();
+  const info = page.locator('.epg-info-channel');
+  await expect(page.locator('#view-epg')).toContainText('Channel One');
+  await page.keyboard.press('ArrowDown');
+  // The number keys of the remote.
+  await page.keyboard.press('8');
+  await page.keyboard.press('7');
+  await expect(page.locator('.number-entry')).toHaveText('87');
+  await expect(info).toHaveText('87Extra 87');
+  // The number pad on the screen, with the arrows.
+  await page.keyboard.press('ArrowUp');
+  await expect(info).toHaveText('86Extra 86');
+  await page.locator('[data-epg-tool="number"]').click();
+  const pad = page.locator('.channel-keypad');
+  await expect(pad.locator('[data-keypad="1"]')).toHaveClass(/focused/);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  await expect(pad.locator('.channel-keypad-name')).toHaveText('Channel Two');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(pad.locator('.channel-keypad-digits')).toHaveText('25');
+  await expect(pad.locator('.channel-keypad-name')).toHaveText('Extra 25');
+  await expect(pad.locator('[data-keypad="5"]')).toHaveClass(/focused/);
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: 'test-output/onair-keypad.png' });
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(pad).toBeHidden();
+  await expect(info).toHaveText('25Extra 25');
+  // A number no channel has leaves the pad open; Back closes it.
+  await page.locator('[data-epg-tool="number"]').click();
+  for (const key of ['9', '9', '9', 'go']) await pad.locator(`[data-keypad="${key}"]`).click();
+  await expect(pad.locator('.channel-keypad-name')).toHaveText('No channel with this number');
+  await page.keyboard.press('Escape');
+  await expect(pad).toBeHidden();
+  await expect(info).toHaveText('25Extra 25');
+  // Pages: the buttons, and the channel keys from anywhere in the guide.
+  const row = async (): Promise<number> => parseInt(await info.innerText(), 10);
+  await page.locator('[data-epg-tool="page-down"]').click();
+  const paged = await row();
+  expect(paged).toBeGreaterThan(27);
+  await remoteKey(page, 33);
+  expect(await row()).toBe(25);
+});
+
+test('holding Down in the guide speeds up, and holding Up stops at the first channel', async ({ page }) => {
+  await setup(page, 'account', 200);
+  await signInAsAna(page);
+  await page.locator('[data-section="epg"]').click();
+  await expect(page.locator('#view-epg')).toContainText('Channel One');
+  await page.keyboard.press('ArrowDown');
+  const info = page.locator('.epg-info-channel');
+  const hold = async (key: string, ms: number): Promise<number> => {
+    for (const until = Date.now() + ms; Date.now() < until;) {
+      await page.keyboard.down(key);
+      await page.waitForTimeout(80);
+    }
+    await page.keyboard.up(key);
+    return parseInt(await info.innerText(), 10);
+  };
+  expect(await hold('ArrowDown', 500)).toBeLessThan(12);
+  await page.waitForTimeout(400);
+  expect(await hold('ArrowDown', 3500)).toBeGreaterThan(60);
+  await page.waitForTimeout(400);
+  expect(await hold('ArrowUp', 6000)).toBe(1);
+  await expect(page.locator('.epg-tl-focus')).toHaveClass(/focused/);
 });
 
 test('the picture stays in the corner while browsing, and Back makes it full screen', async ({ page }) => {
@@ -307,6 +422,7 @@ test('the player’s own button makes the picture small, and Back undoes it from
   await page.keyboard.press('ArrowUp');
   await remoteKey(page, 403);
   await expect(page.locator('.epg-preview-slot')).toContainText('Channel Two');
+  await expect(page.locator('.tl-row.is-playing')).toHaveText(/Channel Two/);
   const box = (selector: string): Promise<number[]> => page.locator(selector).evaluate((el) => {
     const { left, top, width } = el.getBoundingClientRect();
     return [left, top, width].map(Math.round);

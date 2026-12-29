@@ -39,6 +39,14 @@ export class GuidePreview {
     return player.isInLivePreview() ? player.getLivePlaybackSnapshot() : this.options.smallPicture();
   }
 
+  /** The channel in the window fills the screen; false when none plays there. */
+  open(): boolean {
+    if (!this.state) return false;
+    this.options.showPlayer();
+    this.options.player.showOSD();
+    return true;
+  }
+
   select(index: number, scope: ChannelScope | null): void {
     const channel = PlaylistService.getByIndex(index);
     if (!channel) return;
@@ -46,8 +54,7 @@ export class GuidePreview {
     const current = this.state;
     if (current && current.status !== 'error'
         && channelExactStreamIdentity(current.channel) === channelExactStreamIdentity(channel)) {
-      this.options.showPlayer();
-      player.showOSD();
+      this.open();
       return;
     }
     this.options.replaceSmallPicture();

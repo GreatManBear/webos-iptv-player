@@ -1,5 +1,6 @@
 import { CONFIG } from '../config';
 import { fetchTextResult } from '../utils/fetch-helper';
+import { fitWithin, measureBars, type TitleBars } from '../utils/picture-fit';
 
 // Seek-bar pictures out of the stream itself: an HLS title can list its key
 // frames in small playlists of their own (EXT-X-I-FRAME-STREAM-INF). One frame is
@@ -12,6 +13,8 @@ export interface KeyFrame {
   /** Bytes of `url` that hold the frame, or null for all of it. */
   range: { offset: number; length: number } | null;
 }
+
+interface Picture { url: string; width: number; height: number }
 
 /** The server did not hand the frame over, which says nothing about the next one. */
 export class KeyFrameFetchError extends Error {}
@@ -157,11 +160,30 @@ async function readFrame(frame: KeyFrame): Promise<Uint8Array> {
   }
 }
 
-function toPicture(frame: VideoFrame, width: number): Promise<{ url: string; width: number; height: number }> {
+const MEASURE_WIDTH = 320;
+
+function barsOf(frame: VideoFrame): ReturnType<typeof measureBars> {
   const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = Math.max(1, Math.round(width * frame.displayHeight / frame.displayWidth));
-  canvas.getContext('2d')?.drawImage(frame, 0, 0, canvas.width, canvas.height);
+  canvas.width = MEASURE_WIDTH;
+  canvas.height = Math.max(1, Math.round(MEASURE_WIDTH * frame.displayHeight / frame.displayWidth));
+  const context = canvas.getContext('2d');
+  if (!context) return null;
+  context.drawImage(frame, 0, 0, canvas.width, canvas.height);
+  return measureBars(context.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
+}
+
+// The picture without the black bars that are part of the video.
+function toPicture(frame: VideoFrame, title: TitleBars): Promise<Picture> {
+  const bars = title.add(barsOf(frame));
+  const left = frame.displayWidth * bars.x;
+  const top = frame.displayHeight * bars.y;
+  const width = frame.displayWidth - 2 * left;
+  const height = frame.displayHeight - 2 * top;
+  const canvas = document.createElement('canvas');
+  const size = fitWithin(width, height, CONFIG.PLAYER.SEEK_PREVIEW_MAX_WIDTH, CONFIG.PLAYER.SEEK_PREVIEW_HEIGHT);
+  canvas.width = size.width;
+  canvas.height = size.height;
+  canvas.getContext('2d')?.drawImage(frame, left, top, width, height, 0, 0, size.width, size.height);
   return new Promise((resolve, reject) => {
     canvas.toBlob(blob => {
       if (blob) resolve({ url: URL.createObjectURL(blob), width: canvas.width, height: canvas.height });
@@ -170,18 +192,18 @@ function toPicture(frame: VideoFrame, width: number): Promise<{ url: string; wid
   });
 }
 
-async function decode(data: Uint8Array, width: number): Promise<{ url: string; width: number; height: number }> {
+async function decode(data: Uint8Array, title: TitleBars): Promise<Picture> {
   const codec = h264Codec(data);
   if (!codec) throw new Error('codec');
   let decoder: VideoDecoder | null = null;
-  const picture = new Promise<{ url: string; width: number; height: number }>((resolve, reject) => {
+  const picture = new Promise<Picture>((resolve, reject) => {
     let done = false;
     // eslint-disable-next-line compat/compat -- only offered after canDecodeKeyFrames()
     decoder = new VideoDecoder({
       output: frame => {
         if (!done) {
           done = true;
-          toPicture(frame, width).then(resolve, reject);
+          toPicture(frame, title).then(resolve, reject);
         }
         frame.close();
       },
@@ -201,8 +223,8 @@ async function decode(data: Uint8Array, width: number): Promise<{ url: string; w
 }
 
 /** A key frame as a small JPEG; the caller revokes its address. */
-export async function keyFramePicture(frame: KeyFrame, width: number): Promise<{ url: string; width: number; height: number }> {
-  return decode(videoFromTs(await readFrame(frame)), width);
+export async function keyFramePicture(frame: KeyFrame, title: TitleBars): Promise<Picture> {
+  return decode(videoFromTs(await readFrame(frame)), title);
 }
 
 /** The key frames a title lists, or none. */

@@ -46,7 +46,8 @@ Every name and picture above is invented; `scripts/generate-onair-screenshots.mj
 | Browsing while watching | Live preview beside the channel list | A corner picture on every page, which moves into the Guide's window |
 | Up and Down while watching | Change the channel | Show the player bar; the channel keys change the channel |
 | Movies and episodes in HLS | The TV's own player | hls.js, for streams whose separate audio the TV's player cannot follow; they start in the best version, go a step down when the connection or the TV cannot keep up, and climb back |
-| Previews on the seek bar | When the server publishes thumbnails | Also from the stream's own key frames, for movies and episodes |
+| The Guide | A schedule or a timeline | The timeline under a picture that says what it plays and fills the screen on a click; channel numbers from the remote or a number pad, page buttons, and a held key that speeds up |
+| Previews on the seek bar | When the server publishes thumbnails | Also from the stream's own key frames, for movies and episodes, in the film's own shape without black bars |
 | Channels with several copies | - | The sharpest copy the service marks |
 | Posters | Full size | Small copies made on the TV, so long pages stay quick |
 | Look | Midnight theme | OLED Blue Cards: true black, no large background pictures |

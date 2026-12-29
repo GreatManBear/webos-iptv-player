@@ -2,6 +2,7 @@ import { CONFIG } from '../config';
 import { parseMpdImageTrack } from '../parsers/mpd-manifest';
 import { fetchLimitedText } from '../utils/fetch-helper';
 import { createLogger } from '../utils/logger';
+import { TitleBars } from '../utils/picture-fit';
 import { canDecodeKeyFrames, keyFrameAt, KeyFrameFetchError, keyFramePicture, loadKeyFrames, type KeyFrame } from './key-frames';
 
 const log = createLogger('SeekPreview');
@@ -428,6 +429,7 @@ export function buildProviders(source: SeekPreviewSource, now: () => number = Da
   }
   if (!source.live && isHls(source) && canDecodeKeyFrames()) {
     let frames: KeyFrame[] = [];
+    const bars = new TitleBars();
     add({
       name: 'keyframes',
       follows: true,
@@ -439,7 +441,7 @@ export function buildProviders(source: SeekPreviewSource, now: () => number = Da
         const frame = keyFrameAt(frames, t);
         if (!frame) return null;
         const candidate: Candidate = { url: `keyframe:${String(frame.start)}`, tile: null, width: 0, height: 0 };
-        candidate.make = () => keyFramePicture(frame, CONFIG.PLAYER.SEEK_PREVIEW_WIDTH).catch((error: unknown) => {
+        candidate.make = () => keyFramePicture(frame, bars).catch((error: unknown) => {
           candidate.fresh = error instanceof KeyFrameFetchError;
           throw error;
         });

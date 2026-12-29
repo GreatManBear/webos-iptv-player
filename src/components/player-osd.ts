@@ -11,6 +11,7 @@ import {
   PREVIOUS_EPISODE_ICON, RESYNC_ICON, SEEK_ICON, SUBTITLE_ICON,
 } from './icons';
 import type { SeekThumbnail } from '../services/seek-preview';
+import { fitWithin } from '../utils/picture-fit';
 import { CONFIG } from '../config';
 import { InputMode } from '../navigation/input-mode';
 import type { ProgramText } from '../services/epg-translation';
@@ -24,8 +25,8 @@ import {
   type ProgramView,
 } from './program-translation';
 
-const THUMB_WIDTH = CONFIG.PLAYER.SEEK_PREVIEW_WIDTH;
-const THUMB_HEIGHT = Math.round(THUMB_WIDTH * 9 / 16);
+const thumbSize = (width: number, height: number): { width: number; height: number } =>
+  fitWithin(width, height, CONFIG.PLAYER.SEEK_PREVIEW_MAX_WIDTH, CONFIG.PLAYER.SEEK_PREVIEW_HEIGHT);
 
 export interface PlayerOsdSnapshot {
   playback: {
@@ -767,9 +768,11 @@ export class PlayerOsd {
   private scrubThumbnail(thumb: SeekThumbnail | null): Safe | string {
     if (!thumb) return '';
     const tile = thumb.tile;
+    // The frame takes the picture's own shape, so none shows black edges.
     if (!tile) {
+      const box = thumbSize(thumb.width, thumb.height);
       return html`
-        <div class="osd-scrub-thumb" style="width: ${THUMB_WIDTH}px; height: ${THUMB_HEIGHT}px">
+        <div class="osd-scrub-thumb" style="width: ${box.width}px; height: ${box.height}px">
           <img class="osd-scrub-image osd-scrub-image--fit" data-key="thumb:${thumb.url}"
             src="${thumb.url}" alt="" decoding="sync">
         </div>
@@ -777,10 +780,10 @@ export class PlayerOsd {
     }
     // A sprite sheet: scale the sheet so one tile fills the frame, and shift it
     // so that tile shows through the frame's clipped window.
-    const scale = THUMB_WIDTH / tile.w;
-    const height = Math.round(tile.h * scale);
+    const { width, height } = thumbSize(tile.w, tile.h);
+    const scale = width / tile.w;
     return html`
-      <div class="osd-scrub-thumb" style="width: ${THUMB_WIDTH}px; height: ${height}px">
+      <div class="osd-scrub-thumb" style="width: ${width}px; height: ${height}px">
         <img class="osd-scrub-image" data-key="thumb:${thumb.url}" src="${thumb.url}" alt=""
           style="width: ${Math.round(thumb.width * scale)}px; height: ${Math.round(thumb.height * scale)}px; left: ${-Math.round(tile.x * scale)}px; top: ${-Math.round(tile.y * scale)}px">
       </div>

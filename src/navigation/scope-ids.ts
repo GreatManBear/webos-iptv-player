@@ -13,6 +13,7 @@ export const SCOPES = {
   ],
   'guide.grid': ['schedule', 'timeline'],
   'guide.groups': [],
+  'guide.keypad': [],
   'movies.catalog': ['browse', 'grid', 'manage', 'detail', 'menu'],
   'series.catalog': ['browse', 'grid', 'manage', 'detail', 'menu'],
   'view.player': [],

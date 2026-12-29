@@ -60,6 +60,7 @@ const FUZZ_GAPS: Partial<Record<SurfaceId, Gap>> = {
   'view.sports-replays': { elsewhere: 'only in the On Air Hub build; e2e/onair.spec.ts covers it' },
   'prompt.profiles': { elsewhere: 'only in the On Air Hub build; e2e/onair.spec.ts covers it' },
   'prompt.game-channels': { elsewhere: 'only in the On Air Hub build; e2e/onair.spec.ts covers it' },
+  'guide.keypad': { elsewhere: 'only in the On Air Hub build; e2e/onair.spec.ts covers it' },
   'tabbar:tabs': { elsewhere: 'e2e/tab-bar.spec.ts walks it' },
   'player.menu:phone': { elsewhere: 'needs a faked bundled service; e2e/phone-remote.spec.ts walks its one row and Back' },
 };

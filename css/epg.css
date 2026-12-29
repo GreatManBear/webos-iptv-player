@@ -1133,6 +1133,20 @@ html:not(.keyboard-nav) .preview-list-hints .edit-action:hover {
   contain: size layout style;
 }
 
+/* The channel in the picture window. */
+.tl-row.is-playing .tl-name,
+.tl-row.is-playing .tl-num { font-weight: 700; color: var(--accent); }
+
+.tl-row.is-playing::before {
+  content: '';
+  position: absolute;
+  top: calc(50% - 8px);
+  left: 8px;
+  border-top: 8px solid transparent;
+  border-bottom: 8px solid transparent;
+  border-left: 12px solid var(--accent);
+}
+
 .tl-row::after {
   content: '';
   position: absolute;
@@ -1344,19 +1358,74 @@ html:not(.keyboard-nav) .preview-list-hints .edit-action:hover {
 
 .epg-preview-idle .edit-key { margin-right: 14px; }
 
-.epg-preview-name {
+/* What the picture shows, apart from the row the keys rest on. */
+.epg-playing {
   position: absolute;
-  left: 0;
+  right: 0;
   bottom: 0;
-  max-width: 100%;
-  box-sizing: border-box;
-  padding: 6px 14px;
+  left: 0;
+  padding: 44px 18px 12px;
+  color: #fff;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.92) 55%, rgba(0, 0, 0, 0));
+}
+
+.epg-playing-label {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.epg-playing-label i {
+  display: inline-block;
+  width: 0;
+  height: 0;
+  margin-right: 8px;
+  border-top: 7px solid transparent;
+  border-bottom: 7px solid transparent;
+  border-left: 11px solid currentColor;
+}
+
+.epg-playing-name,
+.epg-playing-program {
   overflow: hidden;
-  font-size: 20px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.epg-playing-name { margin-top: 2px; font-size: 26px; font-weight: 700; }
+.epg-playing-number { margin-right: 12px; color: var(--accent); }
+.epg-playing-program { font-size: 20px; color: rgba(255, 255, 255, 0.8); }
+
+.epg-preview-slot { cursor: pointer; }
+.epg-preview-slot.is-playing { box-shadow: 0 0 0 2px var(--accent); }
+.epg-preview-slot.focused,
+html:not(.keyboard-nav) .epg-preview-slot:hover { box-shadow: 0 0 0 4px var(--focus-ring); }
+
+.epg-preview-open {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: none;
+  align-items: center;
+  padding: 8px 14px;
+  font-size: 20px;
   color: #fff;
-  background: rgba(0, 0, 0, 0.7);
+  background: rgba(0, 0, 0, 0.8);
+  border-radius: var(--radius);
+}
+
+.epg-preview-slot.focused .epg-preview-open,
+html:not(.keyboard-nav) .epg-preview-slot:hover .epg-preview-open { display: flex; }
+
+.epg-preview-open svg {
+  width: 22px;
+  height: 22px;
+  margin-right: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
 }
 
 .epg-tl-detail.epg-info {
@@ -1378,6 +1447,8 @@ html:not(.keyboard-nav) .preview-list-hints .edit-action:hover {
   white-space: nowrap;
   color: var(--accent);
 }
+
+.epg-info-number { margin-right: 12px; color: var(--text-secondary); }
 
 .epg-info-title {
   margin-top: 6px;
@@ -1441,7 +1512,14 @@ html:not(.keyboard-nav) .preview-list-hints .edit-action:hover {
 .epg-side .epg-filter-control,
 .epg-side .epg-search-input { font-size: 20px; }
 .epg-side .epg-group-menu { right: auto; left: 0; }
-.epg-side .epg-legend { height: 56px; padding: 0; }
+.epg-tools { display: flex; margin-top: 14px; }
+.epg-tool { flex: 1; width: auto; height: 48px; justify-content: center; }
+.epg-tool + .epg-tool { margin-left: 10px; }
+.epg-tool b { margin-right: 4px; color: var(--accent); }
+.epg-tool span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.epg-tool-page { flex: 0 0 72px; }
+.epg-tool-page svg { width: 28px; height: 28px; }
+.epg-side .epg-legend { height: 56px; margin-top: 8px; padding: 0; }
 .epg-side .epg-legend-item.state-past,
 .epg-side .epg-legend-item.state-future { display: none; }
 .epg-side .epg-reminder-entry { font-size: 20px; }
@@ -1455,3 +1533,66 @@ html:not(.keyboard-nav) .preview-list-hints .edit-action:hover {
 .epg-view--preview .tl-cell.is-live .tl-title { font-weight: 700; color: var(--text-primary); }
 .epg-view--preview .tl-cell .tl-title { color: var(--text-secondary); }
 .epg-view--preview .tl-cell.has-bar::before { display: none; }
+
+/* Number keys on the screen. */
+.channel-keypad {
+  position: fixed;
+  z-index: 60;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.channel-keypad.hidden { display: none; }
+
+.channel-keypad-panel {
+  width: 420px;
+  padding: 28px;
+  box-sizing: border-box;
+  text-align: center;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) * 1.5);
+}
+
+.channel-keypad-title { font-size: 24px; color: var(--text-secondary); }
+.channel-keypad-digits { margin-top: 10px; font-size: 64px; font-weight: 700; line-height: 1.1; color: var(--text-primary); }
+
+.channel-keypad-name {
+  height: 34px;
+  overflow: hidden;
+  font-size: 24px;
+  line-height: 34px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--accent);
+}
+
+.channel-keypad-keys { display: flex; flex-wrap: wrap; justify-content: space-between; margin-top: 16px; }
+
+.channel-keypad-key {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 114px;
+  height: 80px;
+  margin-top: 10px;
+  font: inherit;
+  font-size: 32px;
+  font-weight: 600;
+  color: var(--text-primary);
+  background: var(--bg-tertiary);
+  border: 2px solid transparent;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.channel-keypad-key svg { width: 34px; height: 34px; }
+.channel-keypad-key.is-go { color: var(--accent); }
+.channel-keypad-key.is-off { opacity: 0.4; }
+.channel-keypad-key.focused { border-color: var(--focus-ring); background: rgb(var(--accent-rgb) / 0.22); }
